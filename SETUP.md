@@ -26,20 +26,20 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
 4. Gib die drei Kalender aus Schritt 1 zusätzlich für die E-Mail-Adresse des Dienstkontos frei (endet auf `iam.gserviceaccount.com`), wieder mit **Änderungen an Terminen vornehmen**.
 5. **„Mit Google anmelden“:** „APIs & Dienste“ → „OAuth-Zustimmungsbildschirm“ → Typ *Extern*, App-Name `AldenIOs`, eure beiden Adressen als **Testnutzer** eintragen.
    Dann „Anmeldedaten“ → **Anmeldedaten erstellen** → **OAuth-Client-ID** → Typ *Webanwendung*.
-   Bei „Autorisierte Weiterleitungs-URIs“ eintragen: `https://DEIN-PROJEKT.supabase.co/auth/v1/callback` (die Adresse deines Supabase-Projekts).
+   Bei „Autorisierte Weiterleitungs-URIs“ eintragen: `https://paylyjnrfyorpyojocwg.supabase.co/auth/v1/callback` (die Adresse deines Supabase-Projekts).
    Client-ID und Clientschlüssel notieren.
 
 ## 3. Supabase: Datenbank und Anmeldung
 
 1. In Supabase → **SQL Editor** den Inhalt von [`supabase/schema.sql`](supabase/schema.sql) einfügen.
    Vorher `MATTI_GOOGLE_EMAIL` und `MALIN_GOOGLE_EMAIL` durch eure echten Google-Adressen ersetzen. Dann **Run**.
-   *(Kann Claude übernehmen, sobald Supabase verbunden ist.)*
+   *(Erledigt von Claude am 17.12.2026.)*
 2. **Authentication** → **Sign In / Providers** → **Google** einschalten, Client-ID und Clientschlüssel aus Schritt 2.5 eintragen.
 3. **Authentication** → **URL Configuration**:
    - Site URL: `https://mattialdenius.github.io/aldenios/`
    - Redirect URLs: `https://mattialdenius.github.io/aldenios/**`
 4. **Edge Functions** bereitstellen: `calendar` und `meals` aus dem Ordner `supabase/functions`.
-   *(Kann Claude übernehmen, sobald Supabase verbunden ist.)* Per Kommandozeile ginge es so:
+   *(Erledigt von Claude am 17.12.2026.)* Per Kommandozeile ginge es so:
    `npx supabase functions deploy calendar meals --project-ref DEIN-PROJEKT`
 5. **Edge Functions** → **Secrets** anlegen:
 
@@ -52,7 +52,7 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
    | `B44_TOKEN` | dein Base44-Zugangsschlüssel (am besten einen neuen erstellen) |
 
 6. In [`app/js/config.js`](app/js/config.js) die Projekt-URL und den **anon/publishable key** eintragen (Supabase → Project Settings → API). Diese beiden Werte sind öffentlich und dürfen im Code stehen.
-   *(Kann Claude übernehmen.)*
+   *(Erledigt von Claude am 17.12.2026.)*
 
 ## 4. GitHub: App veröffentlichen
 
