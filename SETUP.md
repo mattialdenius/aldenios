@@ -26,7 +26,7 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
 4. Gib die drei Kalender aus Schritt 1 zusätzlich für die E-Mail-Adresse des Dienstkontos frei (endet auf `iam.gserviceaccount.com`), wieder mit **Änderungen an Terminen vornehmen**.
 5. **„Mit Google anmelden“:** „APIs & Dienste“ → „OAuth-Zustimmungsbildschirm“ → Typ *Extern*, App-Name `AldenIOs`, eure beiden Adressen als **Testnutzer** eintragen.
    Dann „Anmeldedaten“ → **Anmeldedaten erstellen** → **OAuth-Client-ID** → Typ *Webanwendung*.
-   Bei „Autorisierte Weiterleitungs-URIs“ eintragen: `https://DEIN-PROJEKT.supabase.co/auth/v1/callback` (die Adresse deines Supabase-Projekts).
+   Bei „Autorisierte Weiterleitungs-URIs“ eintragen: `https://paylyjnrfyorpyojocwg.supabase.co/auth/v1/callback` (die Adresse deines Supabase-Projekts).
    Client-ID und Clientschlüssel notieren.
 
 ## 3. Supabase: Datenbank und Anmeldung
