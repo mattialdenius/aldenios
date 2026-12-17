@@ -368,28 +368,30 @@ function viewCal() {
   }
   return `<div class="row">
     <section class="grow week" style="display:flex;flex-direction:column;gap:10px">
-      <div class="toolbar"><h2 style="font-size:24px">${esc(title)}</h2><div class="tools">${seg}
+      <div class="toolbar caltb"><div class="ttl"><h2 style="font-size:24px">${esc(title)}</h2>
+        <button class="iconbtn addev" data-a="evnew" data-v="${today()}" aria-label="${t().addEvent}">${I.plus}</button></div>
+        <div class="tools">${seg}<div class="nav">
         <button class="iconbtn" data-a="calnav" data-v="-1" aria-label="${month ? t().prevMonth : t().prevWeek}">${I.left}</button>
         <button class="secondary" data-a="calnav" data-v="0">${t().today}</button>
-        <button class="iconbtn" data-a="calnav" data-v="1" aria-label="${month ? t().nextMonth : t().nextWeek}">${I.right}</button></div></div>
+        <button class="iconbtn" data-a="calnav" data-v="1" aria-label="${month ? t().nextMonth : t().nextWeek}">${I.right}</button></div></div></div>
       ${body}
     </section>
-    <section class="card side" style="gap:14px">
+    <section class="card side evside" style="gap:14px">
       <h2 style="font-size:20px">${t().addEvent}</h2>
       ${eventForm()}
     </section>
   </div>`;
 }
-function eventForm() {
+function eventForm(date = today(), inDialog = false) {
   const L = t();
   return `<form class="form" data-form="event">
     <label class="field">${L.fTitle}<input name="title" required maxlength="200"></label>
-    <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${today()}"></label><label class="field">${L.fTime}<input type="time" name="time"></label></div>
+    <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label><label class="field">${L.fTime}<input type="time" name="time"></label></div>
     <div class="cols"><label class="field">${L.fDuration}<select name="durationMin">${[30, 60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${m < 60 ? m + ' ' + L.min : m / 60 + ' ' + L.hours}</option>`).join('')}</select></label>
     <label class="field">${L.fCal}<select name="cal"><option value="me">${L.mine} (${esc(S.me.name)})</option><option value="familie">${L.family}</option></select></label></div>
     <label class="checkline"><input type="checkbox" name="work">${L.work}</label>
     <div class="small muted">${L.allDay}: ${L.fTime} ${S.lang === 'sv' ? 'tom' : 'leer lassen'}.</div>
-    <button class="primary" type="submit">${L.save}</button>
+    ${inDialog ? `<div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>` : `<button class="primary" type="submit">${L.save}</button>`}
     <div class="small muted">${L.syncNote}</div>
   </form>`;
 }
@@ -431,7 +433,13 @@ const A = {
   },
   calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${evList(eventsOn(d))}</div></div>
     <div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="primary" data-a="caladd" data-v="${d}">${t().addEvent}</button></div>`),
-  caladd: (d) => { $dlg.close(); const f = document.querySelector('form[data-form="event"]'); if (!f) return; f.date.value = d; f.title.focus(); f.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
+  // Schmaler Bildschirm: Formular als Fenster; breit: Formular in der Seitenspalte
+  caladd: (d) => {
+    const f = document.querySelector('.evside form[data-form="event"]');
+    if (!f || !f.offsetParent) return A.evnew(d);
+    $dlg.close(); f.date.value = d; f.title.focus(); f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  },
+  evnew: (d) => openDialog(`<h2>${t().addEvent}</h2>${eventForm(d || today(), true)}`),
   list: (v) => { S.list = v; render(); },
   sort: (v) => { S.sort = v; localStorage.setItem('sort', v); render(); },
   toggle: (id) => toggleTask(id),
@@ -610,6 +618,7 @@ document.addEventListener('submit', async (ev) => {
       const fd = new FormData(form);
       await fnFetch('calendar', null, { method: 'POST', body: JSON.stringify({ title: fd.get('title'), date: fd.get('date'), time: fd.get('time') || null, durationMin: Number(fd.get('durationMin')), cal: fd.get('cal') === 'familie' ? 'familie' : S.me.key, work: fd.get('work') === 'on', allDay: !fd.get('time') }) });
       S.evRanges = []; toast(t().eventSaved); form.reset();
+      if ($dlg.contains(form)) $dlg.close();
       await Promise.all([loadCal(), loadEvents(today(), addDays(today(), 6))]);
     } else if (kind === 'place') {
       const q = new FormData(form).get('q');
