@@ -28,6 +28,12 @@ language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.members where lower(email) = lower(auth.jwt() ->> 'email'))
 $$;
 
+-- Nur angemeldete Nutzer dürfen diese Hilfsfunktionen aufrufen.
+revoke execute on function public.my_key() from anon, public;
+revoke execute on function public.is_member() from anon, public;
+grant execute on function public.my_key() to authenticated;
+grant execute on function public.is_member() to authenticated;
+
 -- Aufgaben
 create table if not exists public.tasks (
   id         uuid primary key default gen_random_uuid(),
@@ -77,7 +83,7 @@ on conflict (key) do nothing;
 -- Sichtbarkeit: Dienstliche Aufgaben sieht nur die eigene Person (auch dienstliche,
 -- die zusätzlich privat markiert sind, bleiben für die andere Person als privat sichtbar).
 create or replace function public.can_see_task(t public.tasks) returns boolean
-language sql stable as $$
+language sql stable set search_path = public as $$
   select public.is_member() and (
     t.scope <> 'dienstlich' or t.owner = public.my_key() or t.also_other
   )
@@ -108,7 +114,7 @@ create policy birthdays_all on public.birthdays for all using (public.is_member(
 drop policy if exists settings_all on public.settings;
 create policy settings_all on public.settings for all using (public.is_member()) with check (public.is_member());
 
-create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
+create or replace function public.touch_updated_at() returns trigger language plpgsql set search_path = public as $$
 begin new.updated_at = now(); return new; end $$;
 drop trigger if exists tasks_touch on public.tasks;
 create trigger tasks_touch before update on public.tasks for each row execute function public.touch_updated_at();
