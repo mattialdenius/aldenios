@@ -19,7 +19,7 @@ async function listEvents(from: string, to: string): Promise<Ev[]> {
     url.searchParams.set("maxResults", "250");
     url.searchParams.set("timeZone", TZ);
     const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!r.ok) { console.error("calendar list", cal, r.status); return; }
+    if (!r.ok) { console.error("calendar list", cal, r.status, (await r.text()).slice(0, 300)); return; }
     const j = await r.json();
     for (const e of j.items ?? []) {
       if (e.status === "cancelled") continue;

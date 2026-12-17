@@ -89,6 +89,13 @@ language sql stable set search_path = public as $$
   )
 $$;
 
+-- Zugriffsrechte für die Datenschnittstelle (neuere Supabase-Projekte vergeben sie nicht automatisch).
+grant usage on schema public to authenticated, service_role;
+grant select on public.members to authenticated;
+grant select, insert, update, delete on public.tasks, public.subtasks, public.birthdays, public.settings to authenticated;
+grant select, insert, update, delete on public.members, public.tasks, public.subtasks, public.birthdays, public.settings to service_role;
+grant execute on function public.can_see_task(public.tasks) to authenticated;
+
 alter table public.members   enable row level security;
 alter table public.tasks     enable row level security;
 alter table public.subtasks  enable row level security;
