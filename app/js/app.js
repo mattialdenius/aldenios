@@ -11,7 +11,7 @@ const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 // ---------- Zustand ----------
 const S = {
   session: null, me: null, members: [], lang: localStorage.getItem('lang') || 'de',
-  tab: 'heute', day: 0, weekOffset: 0, list: null, sort: localStorage.getItem('sort') || 'urg',
+  tab: 'heute', day: 0, weekOffset: 0, monthOffset: 0, calView: localStorage.getItem('calView') === 'month' ? 'month' : 'week', list: null, sort: localStorage.getItem('sort') || 'urg',
   tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION,
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
 };
@@ -324,24 +324,55 @@ function taskCard(x) {
     ${canEdit ? `<div class="acts"><button class="iconbtn ghost" data-a="move" data-v="${x.id}" aria-label="${t().move}">${I.move}</button><button class="iconbtn ghost" data-a="edittask" data-v="${x.id}" aria-label="${t().edit}">${I.edit}</button></div>` : ''}</div>${subHtml}</article>`;
 }
 
+function evLine(e) {
+  return `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
+}
+function evList(evs) {
+  return evs === null ? `<span class="small ${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</span>`
+    : evs.length ? evs.map(evLine).join('') : `<span class="small muted">${t().free}</span>`;
+}
+const monthStart = () => { const d = parse(today()); d.setDate(1); d.setMonth(d.getMonth() + S.monthOffset); return ymd(d); };
+function monthGrid() {
+  const first = monthStart(), p = parse(first);
+  const last = ymd(new Date(p.getFullYear(), p.getMonth() + 1, 0, 12));
+  const start = mondayOf(first), end = addDays(mondayOf(last), 6);
+  return { first, start, end };
+}
 function viewCal() {
-  const start = addDays(mondayOf(today()), S.weekOffset * 7);
-  const days = [...Array(7)].map((_, i) => addDays(start, i));
-  const rows = days.map((d) => {
-    const evs = eventsOn(d);
-    const inner = evs === null ? `<span class="small ${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</span>`
-      : evs.length ? evs.map((e) => `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`).join('')
-      : `<span class="small muted">${t().free}</span>`;
-    return `<div class="card wday"><div class="wlabel ${d === today() ? 'today' : ''}">${esc(fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }))}</div><div class="wevents">${inner}</div></div>`;
-  }).join('');
-  const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
+  const month = S.calView === 'month';
+  const seg = `<div class="seg" role="group" aria-label="${t().view}"><button data-a="calview" data-v="week" aria-pressed="${!month}">${t().week}</button><button data-a="calview" data-v="month" aria-pressed="${month}">${t().month}</button></div>`;
+  let title, body, unit;
+  if (month) {
+    const { first, start, end } = monthGrid(), mo = first.slice(0, 7);
+    title = fmt(first, { month: 'long', year: 'numeric' });
+    unit = 'month';
+    const heads = [...Array(7)].map((_, i) => `<div class="mhead">${esc(fmt(addDays(start, i), { weekday: 'short' }).replace('.', '').slice(0, 2))}</div>`).join('');
+    const cells = [];
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      const evs = eventsOn(d), n = evs?.length || 0;
+      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me"><span class="d b-${esc(e.cal)}"></span><span class="mt">${e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
+        + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
+      const dots = evs === null ? '' : `<div class="mdots">${evs.slice(0, 4).map((e) => `<span class="d b-${esc(e.cal)}"></span>`).join('')}</div>`;
+      const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${n ? n + ' ' + t().eventsWord : t().free}`;
+      cells.push(`<button class="mday ${d.slice(0, 7) !== mo ? 'other' : ''} ${d === today() ? 'today' : ''}" data-a="calday" data-v="${d}" aria-label="${esc(label)}"><span class="mnum">${parse(d).getDate()}</span><div class="mevs">${items}</div>${dots}</button>`);
+    }
+    const err = S.evError ? `<div class="small err">${t().eventsError}</div>` : '';
+    body = `${err}<div class="card month"><div class="mgrid">${heads}${cells.join('')}</div></div>`;
+  } else {
+    const start = addDays(mondayOf(today()), S.weekOffset * 7);
+    const days = [...Array(7)].map((_, i) => addDays(start, i));
+    body = days.map((d) => `<div class="card wday"><div class="wlabel ${d === today() ? 'today' : ''}">${esc(fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }))}</div><div class="wevents">${evList(eventsOn(d))}</div></div>`).join('');
+    const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
+    title = `${t().week} ${kw}`;
+    unit = 'week';
+  }
   return `<div class="row">
     <section class="grow week" style="display:flex;flex-direction:column;gap:10px">
-      <div class="toolbar"><h2 style="font-size:24px">${t().week} ${kw}</h2><div class="tools">
-        <button class="iconbtn" data-a="week" data-v="-1" aria-label="${t().prevWeek}">${I.left}</button>
-        <button class="secondary" data-a="week" data-v="0">${t().today}</button>
-        <button class="iconbtn" data-a="week" data-v="1" aria-label="${t().nextWeek}">${I.right}</button></div></div>
-      ${rows}
+      <div class="toolbar"><h2 style="font-size:24px">${esc(title)}</h2><div class="tools">${seg}
+        <button class="iconbtn" data-a="calnav" data-v="-1" aria-label="${month ? t().prevMonth : t().prevWeek}">${I.left}</button>
+        <button class="secondary" data-a="calnav" data-v="0">${t().today}</button>
+        <button class="iconbtn" data-a="calnav" data-v="1" aria-label="${month ? t().nextMonth : t().nextWeek}">${I.right}</button></div></div>
+      ${body}
     </section>
     <section class="card side" style="gap:14px">
       <h2 style="font-size:20px">${t().addEvent}</h2>
@@ -385,9 +416,22 @@ const A = {
   logout: async () => { await sb.auth.signOut(); location.reload(); },
   account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
-  tab: async (v) => { S.tab = v; render(); if (v === 'cal') { await loadWeek(); render(); } },
+  tab: async (v) => { S.tab = v; render(); if (v === 'cal') { await loadCal(); render(); } },
   day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
-  week: async (v) => { S.weekOffset = Number(v) === 0 ? 0 : S.weekOffset + Number(v); render(); await loadWeek(); render(); },
+  calnav: async (v) => {
+    const k = S.calView === 'month' ? 'monthOffset' : 'weekOffset';
+    S[k] = Number(v) === 0 ? 0 : S[k] + Number(v); render(); await loadCal(); render();
+  },
+  calview: async (v) => {
+    if (v === S.calView) return;
+    // beim Umschalten den sichtbaren Zeitraum mitnehmen
+    if (v === 'month') { const d = parse(addDays(mondayOf(today()), S.weekOffset * 7)), n = parse(today()); S.monthOffset = (d.getFullYear() - n.getFullYear()) * 12 + d.getMonth() - n.getMonth(); }
+    else { const f = monthStart(), ws = S.monthOffset === 0 ? mondayOf(today()) : mondayOf(f); S.weekOffset = Math.round((parse(ws) - parse(mondayOf(today()))) / (7 * 864e5)); }
+    S.calView = v; localStorage.setItem('calView', v); render(); await loadCal(); render();
+  },
+  calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${evList(eventsOn(d))}</div></div>
+    <div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="primary" data-a="caladd" data-v="${d}">${t().addEvent}</button></div>`),
+  caladd: (d) => { $dlg.close(); const f = document.querySelector('form[data-form="event"]'); if (!f) return; f.date.value = d; f.title.focus(); f.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
   list: (v) => { S.list = v; render(); },
   sort: (v) => { S.sort = v; localStorage.setItem('sort', v); render(); },
   toggle: (id) => toggleTask(id),
@@ -415,7 +459,10 @@ function confirmStep(id) {
   if (pendingDelete === id) { pendingDelete = null; return true; }
   pendingDelete = id; const b = $dlg.querySelector('[data-a="deltask"]'); if (b) b.textContent = t().deleteConfirm; return false;
 }
-async function loadWeek() { const s = addDays(mondayOf(today()), S.weekOffset * 7); await loadEvents(s, addDays(s, 6)); }
+async function loadCal() {
+  if (S.calView === 'month') { const { start, end } = monthGrid(); return loadEvents(start, end); }
+  const s = addDays(mondayOf(today()), S.weekOffset * 7); await loadEvents(s, addDays(s, 6));
+}
 
 async function toggleTask(id) {
   const x = S.tasks.find((k) => k.id === id); if (!x) return;
@@ -563,7 +610,7 @@ document.addEventListener('submit', async (ev) => {
       const fd = new FormData(form);
       await fnFetch('calendar', null, { method: 'POST', body: JSON.stringify({ title: fd.get('title'), date: fd.get('date'), time: fd.get('time') || null, durationMin: Number(fd.get('durationMin')), cal: fd.get('cal') === 'familie' ? 'familie' : S.me.key, work: fd.get('work') === 'on', allDay: !fd.get('time') }) });
       S.evRanges = []; toast(t().eventSaved); form.reset();
-      await Promise.all([loadWeek(), loadEvents(today(), addDays(today(), 6))]);
+      await Promise.all([loadCal(), loadEvents(today(), addDays(today(), 6))]);
     } else if (kind === 'place') {
       const q = new FormData(form).get('q');
       const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=6&language=${S.lang}&name=${encodeURIComponent(q)}`)).json();
