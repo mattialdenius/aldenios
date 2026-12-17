@@ -147,6 +147,15 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 600; }
 .mday .d { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .more { font-size: 11px; font-weight: 700; color: var(--muted); }
 .mdots { display: none; gap: 3px; flex-wrap: wrap; }
+/* Termin-Button: nur wenn die Seitenspalte unter den Kalender rutschen würde */
+.addev { display: none; background: var(--accent); border-color: var(--accent); color: #fff; }
+.caltb .ttl { display: flex; align-items: center; gap: 12px; }
+.caltb .nav { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 860px) {
+  .addev { display: grid; width: 48px; height: 48px; border-radius: 50%; box-shadow: 0 4px 14px rgba(15,118,110,.35); }
+  .evside { display: none; }
+  .caltb .ttl, .caltb .tools { width: 100%; justify-content: space-between; }
+}
 @media (max-width: 700px) {
   .mday { min-height: 58px; padding: 4px; align-items: center; }
   .mnum { align-self: center; font-size: 13px; }
