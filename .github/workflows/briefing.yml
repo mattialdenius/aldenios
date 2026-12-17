@@ -1,0 +1,38 @@
+name: Morgenbriefing
+
+on:
+  schedule:
+    # 04:00 und 05:00 UTC – das Skript sendet nur bei 6:00 Berliner Zeit (Sommer- und Winterzeit)
+    - cron: "0 4 * * *"
+    - cron: "0 5 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Sofort senden (zum Testen)"
+        type: boolean
+        default: true
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node briefing/briefing.mjs
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+          CAL_FAMILIE: ${{ secrets.CAL_FAMILIE }}
+          CAL_MATTI: ${{ secrets.CAL_MATTI }}
+          CAL_MALIN: ${{ secrets.CAL_MALIN }}
+          B44_TOKEN: ${{ secrets.B44_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          MATTI_PHONE: ${{ secrets.MATTI_PHONE }}
+          MATTI_CALLMEBOT_KEY: ${{ secrets.MATTI_CALLMEBOT_KEY }}
+          MALIN_PHONE: ${{ secrets.MALIN_PHONE }}
+          MALIN_CALLMEBOT_KEY: ${{ secrets.MALIN_CALLMEBOT_KEY }}

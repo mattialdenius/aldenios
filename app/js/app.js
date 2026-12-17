@@ -1,0 +1,615 @@
+// AldenIOs – Familien-Dashboard
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION } from './config.js';
+import { T, WEATHER } from './i18n.js';
+
+const $app = document.getElementById('app');
+const $dlg = document.getElementById('dlg');
+const configured = !SUPABASE_URL.includes('DEIN-PROJEKT') && !SUPABASE_ANON_KEY.includes('DEIN_');
+const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+// ---------- Zustand ----------
+const S = {
+  session: null, me: null, members: [], lang: localStorage.getItem('lang') || 'de',
+  tab: 'heute', day: 0, weekOffset: 0, list: null, sort: localStorage.getItem('sort') || 'urg',
+  tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION,
+  evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
+};
+const t = () => T[S.lang];
+
+// ---------- Helfer ----------
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const today = () => ymd(new Date());
+const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+function addInterval(s, n, unit) {
+  const d = parse(s);
+  if (unit === 'day') d.setDate(d.getDate() + n);
+  else if (unit === 'week') d.setDate(d.getDate() + 7 * n);
+  else if (unit === 'month') { const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+  else if (unit === 'year') d.setFullYear(d.getFullYear() + n);
+  return ymd(d);
+}
+const fmt = (s, opts) => parse(s).toLocaleDateString(t().locale, opts);
+const mondayOf = (s) => { const d = parse(s); const wd = (d.getDay() + 6) % 7; return addDays(s, -wd); };
+let toastTimer;
+function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600); }
+function fail(e) { console.error(e); toast(navigator.onLine ? (e?.message || String(e)) : t().offline); }
+
+const I = {
+  home: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><circle cx="12" cy="14" r="2.5"/></svg>',
+  left: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  right: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  check: (s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`,
+  plus: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  move: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  edit: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  cloud: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 17a4 4 0 0 1 .5-8 5 5 0 0 1 9.6 1.5A3.5 3.5 0 0 1 17 17z"/></svg>',
+  meal: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 7c0-1 1-1 1-2M13 7c0-1 1-1 1-2"/></svg>',
+  gift: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M4 14h16M12 10v10M12 10c-2-4-6-3-5 0M12 10c2-4 6-3 5 0"/></svg>',
+};
+
+// ---------- Listen ----------
+function listsFor() {
+  const me = S.me.key, other = me === 'matti' ? 'malin' : 'matti';
+  return [
+    { id: `${me}:privat`, owner: me, scope: 'privat' },
+    { id: `${me}:dienstlich`, owner: me, scope: 'dienstlich' },
+    { id: `${other}:privat`, owner: other, scope: 'privat' },
+    { id: 'familie', owner: null, scope: 'familie' },
+  ];
+}
+const memberName = (key) => S.members.find((m) => m.key === key)?.name ?? key;
+const listLabel = (l) => (l.scope === 'familie' ? t().family : `${memberName(l.owner)} · ${t()[l.scope]}`);
+const listColor = (l) => (l.owner ? `var(--${l.owner})` : 'var(--fam)');
+function inList(task, l) {
+  if (l.scope === 'familie') return task.scope === 'familie';
+  if (task.owner !== l.owner) return false;
+  if (task.scope === l.scope) return true;
+  return task.also_other && task.scope !== 'familie';
+}
+const ownerKey = (task) => task.owner || 'familie';
+
+// ---------- Daten laden ----------
+async function fnFetch(name, params, opts = {}) {
+  const { data: { session } } = await sb.auth.getSession();
+  const url = `${SUPABASE_URL}/functions/v1/${name}${params ? '?' + new URLSearchParams(params) : ''}`;
+  const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
+  return j;
+}
+
+async function loadTasks() {
+  const since = new Date(Date.now() - 7 * 864e5).toISOString();
+  const { data, error } = await sb.from('tasks').select('*').or(`done.eq.false,done_at.gte.${since}`);
+  if (error) return fail(error);
+  S.tasks = data;
+  const ids = data.map((x) => x.id);
+  if (ids.length) {
+    const { data: subs, error: e2 } = await sb.from('subtasks').select('*').in('task_id', ids).order('position');
+    if (e2) return fail(e2);
+    S.subs = subs;
+  } else S.subs = [];
+}
+
+async function loadEvents(from, to) {
+  if (S.evRanges.some((r) => r.from <= from && r.to >= to && Date.now() - r.at < 5 * 60e3)) return;
+  try {
+    const j = await fnFetch('calendar', { from: addDays(from, -1), to: addDays(to, 1) });
+    const list = [];
+    for (const e of j.events) {
+      if (e.allDay) {
+        for (let d = e.start; d < e.end; d = addDays(d, 1)) list.push({ ...e, date: d, time: '' });
+      } else {
+        const s = new Date(e.start);
+        list.push({ ...e, date: ymd(s), time: `${pad(s.getHours())}:${pad(s.getMinutes())}` });
+      }
+    }
+    S.evRanges = S.evRanges.filter((r) => !(r.from >= from && r.to <= to));
+    S.evRanges.push({ from, to, list, at: Date.now() });
+    S.evError = false;
+  } catch (e) { console.error(e); S.evError = true; }
+}
+function eventsOn(date) {
+  const r = [...S.evRanges].reverse().find((x) => x.from <= date && x.to >= date);
+  return r ? r.list.filter((e) => e.date === date).sort((a, b) => (a.time || '').localeCompare(b.time || '')) : null;
+}
+
+async function loadMeals() {
+  try { S.meals = (await fnFetch('meals', { from: addDays(today(), -1), to: addDays(today(), 21) })).days; S.mealError = false; }
+  catch (e) { console.error(e); S.mealError = true; }
+}
+const mealOn = (date) => S.meals.find((m) => m.date === date);
+
+async function loadSettings() {
+  const { data } = await sb.from('settings').select('*').eq('key', 'weather_location').maybeSingle();
+  if (data?.value) S.location = data.value;
+}
+async function loadWeather() {
+  const L = S.location;
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&current=temperature_2m,weather_code&hourly=temperature_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`;
+    S.weather = await (await fetch(u)).json(); S.weatherError = false;
+  } catch (e) { console.error(e); S.weatherError = true; }
+}
+async function loadBirthdays() {
+  const { data, error } = await sb.from('birthdays').select('*');
+  if (!error) S.birthdays = data;
+}
+
+async function loadAll() {
+  const from = today(), to = addDays(from, 6);
+  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays()]);
+  render();
+}
+
+// ---------- Ansichten ----------
+function header() {
+  const w = S.weather?.current;
+  const meInitial = esc(S.me.name[0]);
+  return `<header class="top">
+    <div class="brand"><div class="logo">${I.home}</div><div><div class="brand-name">Alden<span>IOs</span></div><div class="sub">${esc(fmt(today(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div></div></div>
+    <div class="top-right">
+      <button class="chip-btn" data-a="place">${I.cloud}<b>${w ? Math.round(w.temperature_2m) + '°' : '–'}</b><span class="muted">${esc(S.location.name)}</span></button>
+      <div class="seg" role="group" aria-label="Sprache / Språk">
+        <button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button>
+      </div>
+      <button class="avatar ${S.me.key}" data-a="account" aria-label="${esc(t().account)}: ${esc(S.me.name)}">${meInitial}</button>
+    </div>
+  </header>
+  <nav class="tabs">${['heute', 'tasks', 'cal'].map((k) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${t()[k]}</button>`).join('')}</nav>`;
+}
+
+function evTags(e) {
+  const who = e.cal === 'familie' ? t().family : memberName(e.cal);
+  return `<span class="tag t-${esc(e.cal)}">${esc(who)}</span>${e.work ? `<span class="tag t-work">${esc(t().work)}</span>` : ''}`;
+}
+
+function viewHeute() {
+  const d0 = today(), date = addDays(d0, S.day);
+  const evs = eventsOn(date);
+  const rel = S.day === 0 ? t().today : S.day === 1 ? t().tomorrow : fmt(date, { weekday: 'long' });
+  const dots = [...Array(7)].map((_, i) => {
+    const d = addDays(d0, i), has = (eventsOn(d) || []).length > 0;
+    return `<button data-a="day" data-v="${i}" class="${has ? 'has' : ''}" ${S.day === i ? 'aria-current="date"' : ''} aria-label="${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}">${esc(fmt(d, { weekday: 'short' }).replace('.', '').slice(0, 2))}</button>`;
+  }).join('');
+  const evHtml = evs === null ? `<div class="${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</div>`
+    : evs.length === 0 ? `<div class="empty">${t().noEvents}</div>`
+    : evs.map((e) => `<div class="ev"><div class="bar b-${esc(e.cal)}"></div><div class="time">${e.time || `<span class="small muted">${t().allDay}</span>`}</div><div class="body"><div class="title">${esc(e.title)}</div><div class="tags">${evTags(e)}</div></div></div>`).join('');
+
+  return `<div class="row">
+    <section class="card grow" id="daypanel">
+      <div class="dayhead">
+        <button class="iconbtn" data-a="day" data-v="${S.day - 1}" ${S.day === 0 ? 'disabled' : ''} aria-label="${t().prevDay}">${I.left}</button>
+        <div><div class="label l-day">${esc(rel)}</div><h2>${esc(fmt(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2></div>
+        <button class="iconbtn" data-a="day" data-v="${S.day + 1}" ${S.day === 6 ? 'disabled' : ''} aria-label="${t().nextDay}">${I.right}</button>
+      </div>
+      <div class="dots">${dots}</div>
+      <div class="events">${evHtml}</div>
+    </section>
+    <div class="side">${mealCard(date)}${weatherCard(date)}${birthdayCard()}</div>
+  </div>
+  ${urgentCard()}`;
+}
+
+function mealText(m) {
+  if (!m) return null;
+  const main = m.main.length ? m.main.join(', ') : (m.sides[0] || m.other[0] || '');
+  const sides = m.main.length ? m.sides : m.sides.slice(1);
+  return { main, sides: sides.join(' · '), other: m.other.join(' · ') };
+}
+function mealCard(date) {
+  const m = mealText(mealOn(date)), n = mealText(mealOn(addDays(date, 1)));
+  const title = date === today() ? t().mealToday : `${t().meal} · ${fmt(date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  let body;
+  if (S.mealError) body = `<div class="err">${t().mealError}</div>`;
+  else if (!m || !m.main) body = `<div class="muted">${t().noMeal}</div>`;
+  else body = `<div class="big">${esc(m.main)}</div>${m.sides ? `<div>${t().sides}: ${esc(m.sides)}</div>` : ''}${m.other ? `<div class="small muted">${esc(m.other)}</div>` : ''}`;
+  const next = n && n.main ? `<div class="small muted divider">${t().nextMeal}: ${esc(n.main)}${n.sides ? ' · ' + esc(n.sides) : ''}</div>` : '';
+  return `<section class="card"><div class="label l-meal">${I.meal}<span>${esc(title)}</span></div>${body}${next}</section>`;
+}
+
+function weatherCard(date) {
+  const W = S.weather;
+  if (S.weatherError || !W?.daily) return `<section class="card"><div class="label l-weather">${t().weather}</div><div class="${S.weatherError ? 'err' : 'muted'}">${S.weatherError ? t().weatherError : '…'}</div></section>`;
+  const i = W.daily.time.indexOf(date);
+  if (i < 0) return '';
+  const code = W.daily.weather_code[i];
+  const hours = ['06', '09', '12', '15', '18'].map((h) => { const k = W.hourly.time.indexOf(`${date}T${h}:00`); return `<div><span class="muted">${h}</span><b>${k >= 0 ? Math.round(W.hourly.temperature_2m[k]) + '°' : '–'}</b></div>`; }).join('');
+  return `<section class="card">
+    <div class="wtop">
+      <div><div class="label l-weather">${t().weather}</div><div class="small muted">${esc(S.location.name)} · <button class="linkbtn" data-a="place">${t().changePlace}</button></div></div>
+      <div><div class="temp">${Math.round(W.daily.temperature_2m_max[i])}° <small>/ ${Math.round(W.daily.temperature_2m_min[i])}°</small></div><div class="small" style="text-align:right">${esc((WEATHER[code] || ['–', '–'])[S.lang === 'sv' ? 1 : 0])}</div></div>
+    </div>
+    <div class="hours">${hours}</div>
+    <div class="small muted">${t().rain}: ${W.daily.precipitation_probability_max[i] ?? 0} %</div>
+  </section>`;
+}
+
+function upcomingBirthdays() {
+  const d0 = today(), end = addDays(d0, 30), out = [];
+  const y = Number(d0.slice(0, 4));
+  for (const b of S.birthdays) {
+    let next = `${y}-${pad(b.month)}-${pad(b.day)}`;
+    if (next < d0) next = `${y + 1}-${pad(b.month)}-${pad(b.day)}`;
+    if (next <= end) out.push({ id: b.id, name: b.name, date: next, age: b.year ? Number(next.slice(0, 4)) - b.year : null });
+  }
+  const re = /geburtstag|födelsedag|birthday|bday/i;
+  for (const r of S.evRanges) for (const e of r.list) {
+    if (re.test(e.title) && e.date >= d0 && e.date <= end && !out.some((o) => o.date === e.date && e.title.toLowerCase().includes(o.name.toLowerCase())))
+      out.push({ name: e.title, date: e.date, age: null });
+  }
+  const seen = new Set();
+  return out.filter((o) => { const k = o.name + o.date; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.date.localeCompare(b.date));
+}
+function birthdayCard() {
+  const list = upcomingBirthdays();
+  const rows = list.length ? list.map((b) => `<div class="bday">${b.id ? `<button class="linkbtn" style="text-decoration:none;color:inherit;font-size:15px" data-a="bdel" data-v="${b.id}">${esc(b.name)}</button>` : `<span>${esc(b.name)}</span>`}${b.age ? ` <span class="muted">· ${b.age}</span>` : ''}<span style="margin-left:auto;color:var(--text2)">${esc(fmt(b.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</span></div>`).join('')
+    : `<div class="muted small">${t().noBirthdays}</div>`;
+  return `<section class="card"><div class="label l-bday">${I.gift}<span>${t().birthdays}</span></div>${rows}<div><button class="linkbtn" data-a="badd">+ ${t().addBirthday}</button></div></section>`;
+}
+
+// Aufgaben-Darstellung
+function sortTasks(list) {
+  const d0 = today();
+  const late = (x) => (x.due && x.due < d0 ? 1 : 0);
+  return [...list].sort((a, b) => S.sort === 'dur'
+    ? a.duration - b.duration || b.urgency - a.urgency || (a.due || '9999').localeCompare(b.due || '9999')
+    : late(b) - late(a) || b.urgency - a.urgency || (a.due || '9999').localeCompare(b.due || '9999'));
+}
+function repeatLabel(r) {
+  if (!r) return '';
+  const L = t();
+  let s;
+  if (S.lang === 'sv') s = r.every === 1 ? L.unit1[r.unit] : r.every === 2 ? `varannan ${L.unit[r.unit]}` : `var ${r.every}:e ${L.unit[r.unit]}`;
+  else s = r.every === 1 ? L.unit1[r.unit] : `${L.every} ${r.every} ${L.unit[r.unit]}`;
+  return r.mode === 'after' ? `${s} ${L.afterDone}` : s;
+}
+function chips(x, showOwner) {
+  const L = t(), late = x.due && x.due < today();
+  const ok = ownerKey(x);
+  return `<div class="tags">
+    ${showOwner ? `<span class="tag t-${ok}">${esc(ok === 'familie' ? L.family : memberName(ok))}</span>` : ''}
+    <span class="tag u${x.urgency}">${L.urg[x.urgency]}</span>
+    <span class="tag">${L.dur[x.duration]}</span>
+    ${x.due ? `<span class="tag ${late ? 'late' : ''}">${late ? L.overdue + ' · ' : L.due + ' '}${esc(fmt(x.due, { day: 'numeric', month: 'short' }))}</span>` : ''}
+    ${x.also_other ? `<span class="tag t-work">${L.bothLists}</span>` : ''}
+    ${x.repeat ? `<span class="tag t-rep">↻ ${esc(repeatLabel(x.repeat))}</span>` : ''}
+  </div>`;
+}
+const checkBtn = (x) => `<button class="check ${x.done ? 'on' : ''}" data-a="toggle" data-v="${x.id}" aria-label="${esc((x.done ? t().uncheck : t().check) + ': ' + x.title)}"><span>${x.done ? I.check() : ''}</span></button>`;
+
+function urgentCard() {
+  const open = sortTasks(S.tasks.filter((x) => !x.done && (x.scope !== 'dienstlich' || x.owner === S.me.key))).slice(0, 4);
+  const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body"><div style="font-weight:600">${esc(x.title)}</div>${chips(x, true)}</div></div>`).join('')
+    : `<div class="muted">${t().nothingUrgent}</div>`;
+  return `<section class="card"><div class="toolbar"><h2 style="font-size:20px">${t().urgentTitle}</h2><button class="secondary" data-a="tab" data-v="tasks">${t().allTasks}</button></div><div class="urgent-grid">${items}</div></section>`;
+}
+
+function viewTasks() {
+  const lists = listsFor();
+  if (!S.list || !lists.some((l) => l.id === S.list)) S.list = lists[0].id;
+  const cur = lists.find((l) => l.id === S.list);
+  const since = Date.now() - 7 * 864e5;
+  const inCur = S.tasks.filter((x) => inList(x, cur));
+  const open = sortTasks(inCur.filter((x) => !x.done));
+  const done = inCur.filter((x) => x.done && new Date(x.done_at).getTime() >= since).sort((a, b) => b.done_at.localeCompare(a.done_at));
+  const side = lists.map((l) => `<button data-a="list" data-v="${l.id}" ${S.list === l.id ? 'aria-current="true"' : ''}><span class="dot" style="background:${listColor(l)}"></span><span>${esc(listLabel(l))}</span><span class="n">${S.tasks.filter((x) => !x.done && inList(x, l)).length}</span></button>`).join('');
+  const cards = open.length ? open.map(taskCard).join('') : `<div class="empty">${t().emptyList}</div>`;
+  const doneHtml = done.length ? `<div class="donehead">${t().done}</div>${done.map((x) => `<div class="doneitem">${checkBtn(x)}<span>${esc(x.title)}</span></div>`).join('')}` : '';
+  return `<div class="row">
+    <aside class="card lists">${side}<div class="small muted" style="padding:10px 8px 2px">${t().privacy}</div></aside>
+    <section class="grow" style="display:flex;flex-direction:column;gap:12px">
+      <div class="toolbar"><h2 style="font-size:24px">${esc(listLabel(cur))}</h2>
+        <div class="tools"><span class="small muted">${t().sortBy}</span>
+          <div class="seg" role="group" aria-label="${t().sortBy}"><button data-a="sort" data-v="urg" aria-pressed="${S.sort === 'urg'}">${t().urgency}</button><button data-a="sort" data-v="dur" aria-pressed="${S.sort === 'dur'}">${t().duration}</button></div>
+          <button class="primary" data-a="newtask">${I.plus}${t().newTask}</button>
+        </div>
+      </div>
+      ${cards}${doneHtml}
+    </section>
+  </div>`;
+}
+
+function taskCard(x) {
+  const subs = S.subs.filter((s) => s.task_id === x.id);
+  const n = subs.filter((s) => s.done).length, pct = subs.length ? Math.round((n / subs.length) * 100) : 0;
+  const canEdit = x.scope !== 'dienstlich' || x.owner === S.me.key;
+  const subHtml = subs.length ? `<div class="subs"><div class="progress"><div class="track"><div class="fill" style="width:${pct}%"></div></div><b class="small">${pct} %</b></div>
+    ${subs.map((s) => `<button class="sub ${s.done ? 'on' : ''}" data-a="subtoggle" data-v="${s.id}" aria-pressed="${s.done}"><i>${s.done ? I.check(14) : ''}</i><span>${esc(s.title)}</span></button>`).join('')}</div>` : '';
+  return `<article class="card task"><div class="head">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, false)}</div>
+    ${canEdit ? `<div class="acts"><button class="iconbtn ghost" data-a="move" data-v="${x.id}" aria-label="${t().move}">${I.move}</button><button class="iconbtn ghost" data-a="edittask" data-v="${x.id}" aria-label="${t().edit}">${I.edit}</button></div>` : ''}</div>${subHtml}</article>`;
+}
+
+function viewCal() {
+  const start = addDays(mondayOf(today()), S.weekOffset * 7);
+  const days = [...Array(7)].map((_, i) => addDays(start, i));
+  const rows = days.map((d) => {
+    const evs = eventsOn(d);
+    const inner = evs === null ? `<span class="small ${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</span>`
+      : evs.length ? evs.map((e) => `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`).join('')
+      : `<span class="small muted">${t().free}</span>`;
+    return `<div class="card wday"><div class="wlabel ${d === today() ? 'today' : ''}">${esc(fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }))}</div><div class="wevents">${inner}</div></div>`;
+  }).join('');
+  const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
+  return `<div class="row">
+    <section class="grow week" style="display:flex;flex-direction:column;gap:10px">
+      <div class="toolbar"><h2 style="font-size:24px">${t().week} ${kw}</h2><div class="tools">
+        <button class="iconbtn" data-a="week" data-v="-1" aria-label="${t().prevWeek}">${I.left}</button>
+        <button class="secondary" data-a="week" data-v="0">${t().today}</button>
+        <button class="iconbtn" data-a="week" data-v="1" aria-label="${t().nextWeek}">${I.right}</button></div></div>
+      ${rows}
+    </section>
+    <section class="card side" style="gap:14px">
+      <h2 style="font-size:20px">${t().addEvent}</h2>
+      ${eventForm()}
+    </section>
+  </div>`;
+}
+function eventForm() {
+  const L = t();
+  return `<form class="form" data-form="event">
+    <label class="field">${L.fTitle}<input name="title" required maxlength="200"></label>
+    <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${today()}"></label><label class="field">${L.fTime}<input type="time" name="time"></label></div>
+    <div class="cols"><label class="field">${L.fDuration}<select name="durationMin">${[30, 60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${m < 60 ? m + ' ' + L.min : m / 60 + ' ' + L.hours}</option>`).join('')}</select></label>
+    <label class="field">${L.fCal}<select name="cal"><option value="me">${L.mine} (${esc(S.me.name)})</option><option value="familie">${L.family}</option></select></label></div>
+    <label class="checkline"><input type="checkbox" name="work">${L.work}</label>
+    <div class="small muted">${L.allDay}: ${L.fTime} ${S.lang === 'sv' ? 'tom' : 'leer lassen'}.</div>
+    <button class="primary" type="submit">${L.save}</button>
+    <div class="small muted">${L.syncNote}</div>
+  </form>`;
+}
+
+// ---------- Rendern ----------
+function render() {
+  document.documentElement.lang = S.lang;
+  if (!configured) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().notConfigured}</p></div></div>`; return; }
+  if (!S.session) {
+    $app.innerHTML = `<div class="login"><div class="card"><div class="logo" style="width:64px;height:64px">${I.home}</div><div class="brand-name">Alden<span>IOs</span></div><p class="muted">${t().loginHint}</p><button class="primary" data-a="login" style="width:100%">${t().login}</button>
+      <div class="seg" role="group" aria-label="Sprache / Språk"><button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button></div></div></div>`;
+    return;
+  }
+  if (!S.me) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().noAccess}</p><button class="secondary" data-a="logout">${t().logout}</button></div></div>`; return; }
+  const view = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : viewHeute();
+  const y = window.scrollY;
+  $app.innerHTML = `<div class="wrap">${header()}${view}</div>`;
+  window.scrollTo(0, y);
+}
+
+// ---------- Aktionen ----------
+const A = {
+  login: () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href.split('#')[0] } }),
+  logout: async () => { await sb.auth.signOut(); location.reload(); },
+  account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
+  lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
+  tab: async (v) => { S.tab = v; render(); if (v === 'cal') { await loadWeek(); render(); } },
+  day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
+  week: async (v) => { S.weekOffset = Number(v) === 0 ? 0 : S.weekOffset + Number(v); render(); await loadWeek(); render(); },
+  list: (v) => { S.list = v; render(); },
+  sort: (v) => { S.sort = v; localStorage.setItem('sort', v); render(); },
+  toggle: (id) => toggleTask(id),
+  subtoggle: async (id) => {
+    const s = S.subs.find((x) => x.id === id); if (!s) return;
+    s.done = !s.done; render();
+    const { error } = await sb.from('subtasks').update({ done: s.done }).eq('id', id);
+    if (error) { s.done = !s.done; render(); fail(error); }
+  },
+  newtask: () => taskDialog(null),
+  edittask: (id) => taskDialog(S.tasks.find((x) => x.id === id)),
+  move: (id) => moveDialog(S.tasks.find((x) => x.id === id)),
+  place: () => placeDialog(),
+  badd: () => birthdayDialog(),
+  bdel: (id) => { const b = S.birthdays.find((x) => x.id === id); if (!b) return; openDialog(`<h2>${esc(b.name)}</h2><p>${esc(t().deleteConfirm)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button><button class="danger" data-a="bdelok" data-v="${id}">${t().delete}</button></div>`); },
+  bdelok: async (id) => { $dlg.close(); const { error } = await sb.from('birthdays').delete().eq('id', id); if (error) return fail(error); await loadBirthdays(); render(); },
+  closedlg: () => $dlg.close(),
+  deltask: async (id) => { if (!confirmStep(id)) return; $dlg.close(); const { error } = await sb.from('tasks').delete().eq('id', id); if (error) return fail(error); await loadTasks(); render(); },
+  movequick: (v, el) => { const f = el.closest('form'); f.due.value = v; },
+  pickplace: async (v) => { const loc = JSON.parse(v); $dlg.close(); S.location = loc; const { error } = await sb.from('settings').upsert({ key: 'weather_location', value: loc }); if (error) fail(error); await loadWeather(); render(); },
+  placereset: () => A.pickplace(JSON.stringify(DEFAULT_LOCATION)),
+};
+let pendingDelete = null;
+function confirmStep(id) {
+  if (pendingDelete === id) { pendingDelete = null; return true; }
+  pendingDelete = id; const b = $dlg.querySelector('[data-a="deltask"]'); if (b) b.textContent = t().deleteConfirm; return false;
+}
+async function loadWeek() { const s = addDays(mondayOf(today()), S.weekOffset * 7); await loadEvents(s, addDays(s, 6)); }
+
+async function toggleTask(id) {
+  const x = S.tasks.find((k) => k.id === id); if (!x) return;
+  const done = !x.done;
+  try {
+    if (done && x.repeat) {
+      const d0 = today(), r = x.repeat;
+      let next;
+      if (r.mode === 'after') next = addInterval(d0, r.every, r.unit);
+      else { next = addInterval(x.due || d0, r.every, r.unit); while (next < d0) next = addInterval(next, r.every, r.unit); }
+      const { id: _i, created_at, updated_at, done_at, ...copy } = x;
+      const { data: nt, error } = await sb.from('tasks').insert({ ...copy, due: next, done: false, created_by: S.me.key }).select().single();
+      if (error) throw error;
+      const subs = S.subs.filter((s) => s.task_id === id);
+      if (subs.length) { const { error: e2 } = await sb.from('subtasks').insert(subs.map((s) => ({ task_id: nt.id, title: s.title, position: s.position }))); if (e2) throw e2; }
+    }
+    x.done = done; x.done_at = done ? new Date().toISOString() : null; render();
+    const { error } = await sb.from('tasks').update({ done, done_at: x.done_at }).eq('id', id);
+    if (error) throw error;
+    if (done && x.repeat) await loadTasks();
+    render();
+  } catch (e) { fail(e); await loadTasks(); render(); }
+}
+
+// ---------- Dialoge ----------
+function openDialog(html) { $dlg.innerHTML = html; pendingDelete = null; if (!$dlg.open) $dlg.showModal(); const f = $dlg.querySelector('input:not([type=hidden]),select'); if (f) f.focus(); }
+
+function listOptions(sel, onlyEditable = true) {
+  return listsFor().filter((l) => !onlyEditable || l.scope !== 'dienstlich' || l.owner === S.me.key)
+    .map((l) => `<option value="${l.id}" ${l.id === sel ? 'selected' : ''}>${esc(listLabel(l))}</option>`).join('');
+}
+function taskListId(x) { return x.scope === 'familie' ? 'familie' : `${x.owner}:${x.scope}`; }
+
+function taskDialog(x) {
+  const L = t(), r = x?.repeat;
+  const subs = x ? S.subs.filter((s) => s.task_id === x.id).map((s) => s.title).join('\n') : '';
+  openDialog(`<h2>${x ? L.edit : L.newTask}</h2>
+  <form class="form" data-form="task" data-id="${x?.id ?? ''}">
+    <label class="field">${L.fTitle}<input name="title" required maxlength="200" value="${esc(x?.title ?? '')}"></label>
+    <label class="field">${L.fList}<select name="list">${listOptions(x ? taskListId(x) : S.list)}</select></label>
+    <div class="cols">
+      <label class="field">${L.fUrgency}<select name="urgency">${[3, 2, 1].map((u) => `<option value="${u}" ${(x?.urgency ?? 2) === u ? 'selected' : ''}>${L.urg[u]}</option>`).join('')}</select></label>
+      <label class="field">${L.duration}<select name="duration">${[1, 2, 3].map((u) => `<option value="${u}" ${(x?.duration ?? 1) === u ? 'selected' : ''}>${L.dur[u]}</option>`).join('')}</select></label>
+    </div>
+    <label class="field">${L.fDue}<input type="date" name="due" value="${x?.due ?? ''}"></label>
+    <label class="checkline"><input type="checkbox" name="also_other" ${x?.also_other ? 'checked' : ''}>${L.fBoth}</label>
+    <div class="cols">
+      <label class="field">${L.fRepeat}<select name="rmode"><option value="">${L.rNone}</option><option value="fixed" ${r?.mode === 'fixed' ? 'selected' : ''}>${L.rFixed}</option><option value="after" ${r?.mode === 'after' ? 'selected' : ''}>${L.rAfter}</option></select></label>
+      <label class="field">${L.every}<input type="number" name="every" min="1" max="99" value="${r?.every ?? 1}"></label>
+      <label class="field">&nbsp;<select name="unit">${['day', 'week', 'month', 'year'].map((u) => `<option value="${u}" ${(r?.unit ?? 'week') === u ? 'selected' : ''}>${L.unit[u]}</option>`).join('')}</select></label>
+    </div>
+    <div class="small muted">${L.repeatFixedHint}</div>
+    <label class="field">${L.fSubs}<textarea name="subs">${esc(subs)}</textarea></label>
+    <div class="btnrow">${x ? `<button type="button" class="danger left" data-a="deltask" data-v="${x.id}">${L.delete}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>
+  </form>`);
+}
+
+async function saveTask(form) {
+  const fd = new FormData(form), id = form.dataset.id || null;
+  const l = listsFor().find((k) => k.id === fd.get('list'));
+  let scope = l.scope, also = fd.get('also_other') === 'on' && l.scope !== 'familie' && l.owner === S.me.key;
+  if (also) scope = 'privat'; // "beide Listen" wird als privat + Markierung gespeichert
+  const rmode = fd.get('rmode');
+  const row = {
+    title: String(fd.get('title')).trim(), owner: l.owner, scope, also_other: also,
+    urgency: Number(fd.get('urgency')), duration: Number(fd.get('duration')), due: fd.get('due') || null,
+    repeat: rmode ? { mode: rmode, every: Math.max(1, Number(fd.get('every')) || 1), unit: fd.get('unit') } : null,
+  };
+  if (row.repeat && row.repeat.mode === 'fixed' && !row.due) row.due = today();
+  const lines = String(fd.get('subs') || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  let taskId = id;
+  if (id) { const { error } = await sb.from('tasks').update(row).eq('id', id); if (error) throw error; }
+  else { const { data, error } = await sb.from('tasks').insert({ ...row, created_by: S.me.key }).select().single(); if (error) throw error; taskId = data.id; }
+  // Unterpunkte abgleichen: gleiche Titel behalten ihren Haken
+  const old = S.subs.filter((s) => s.task_id === taskId);
+  const keep = [], used = new Set();
+  lines.forEach((title, i) => { const m = old.find((s) => s.title === title && !used.has(s.id)); if (m) { used.add(m.id); keep.push({ id: m.id, position: i }); } else keep.push({ title, position: i }); });
+  const del = old.filter((s) => !used.has(s.id)).map((s) => s.id);
+  if (del.length) { const { error } = await sb.from('subtasks').delete().in('id', del); if (error) throw error; }
+  for (const k of keep) {
+    const { error } = k.id ? await sb.from('subtasks').update({ position: k.position }).eq('id', k.id) : await sb.from('subtasks').insert({ task_id: taskId, title: k.title, position: k.position });
+    if (error) throw error;
+  }
+}
+
+function moveDialog(x) {
+  if (!x) return;
+  const L = t(), d0 = today();
+  openDialog(`<h2>${L.moveTitle}</h2><p class="muted" style="margin-top:-6px">${esc(x.title)}</p>
+  <form class="form" data-form="move" data-id="${x.id}">
+    <div class="field">${L.moveDay}<div class="quick">
+      <button type="button" data-a="movequick" data-v="${d0}">${L.today}</button>
+      <button type="button" data-a="movequick" data-v="${addDays(d0, 1)}">${L.tomorrow}</button>
+      <button type="button" data-a="movequick" data-v="${addDays(mondayOf(d0), 7)}">${L.nextWeekBtn}</button>
+      <button type="button" data-a="movequick" data-v="">${L.noDate}</button></div>
+      <input type="date" name="due" value="${x.due ?? ''}"></div>
+    <label class="field">${L.moveList}<select name="list">${listOptions(taskListId(x))}</select></label>
+    <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>
+  </form>`);
+}
+async function saveMove(form) {
+  const x = S.tasks.find((k) => k.id === form.dataset.id), fd = new FormData(form);
+  const l = listsFor().find((k) => k.id === fd.get('list'));
+  const changed = taskListId(x) !== l.id;
+  const row = { due: fd.get('due') || null };
+  if (changed) { row.owner = l.owner; row.scope = l.scope; row.also_other = l.owner === x.owner && l.scope !== 'familie' ? x.also_other : false; }
+  const { error } = await sb.from('tasks').update(row).eq('id', x.id);
+  if (error) throw error;
+}
+
+function placeDialog(results) {
+  const L = t();
+  openDialog(`<h2>${L.place}</h2><form class="form" data-form="place">
+    <label class="field">${L.place}<input name="q" placeholder="${esc(L.placeHint)}" required></label>
+    <div class="btnrow"><button type="button" class="secondary left" data-a="placereset">${esc(DEFAULT_LOCATION.name)}</button><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.search}</button></div>
+    ${results ? `<div class="quick" style="flex-direction:column">${results.length ? results.map((r) => `<button type="button" data-a="pickplace" data-v="${esc(JSON.stringify({ name: r.name, lat: r.latitude, lon: r.longitude }))}" style="text-align:left;height:auto;min-height:44px;padding:8px 12px">${esc(r.name)}<span class="small muted"> · ${esc([r.admin1, r.country].filter(Boolean).join(', '))}</span></button>`).join('') : '<span class="muted">–</span>'}</div>` : ''}
+  </form>`);
+}
+
+function birthdayDialog() {
+  const L = t();
+  openDialog(`<h2>${L.addBirthday}</h2><form class="form" data-form="birthday">
+    <label class="field">${L.bName}<input name="name" required maxlength="80"></label>
+    <div class="cols"><label class="field">${L.bDate}<input type="date" name="date" required></label><label class="field">${L.bYear}<input type="number" name="year" min="1900" max="2100"></label></div>
+    <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>
+  </form>`);
+}
+
+// ---------- Ereignisse ----------
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return;
+  const fn = A[el.dataset.a]; if (!fn) return;
+  ev.preventDefault();
+  Promise.resolve(fn(el.dataset.v, el)).catch(fail);
+});
+document.addEventListener('submit', async (ev) => {
+  const form = ev.target.closest('form[data-form]'); if (!form) return;
+  ev.preventDefault();
+  const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
+  try {
+    const kind = form.dataset.form;
+    if (kind === 'task') { await saveTask(form); $dlg.close(); await loadTasks(); toast(t().saved); }
+    else if (kind === 'move') { await saveMove(form); $dlg.close(); await loadTasks(); toast(t().saved); }
+    else if (kind === 'event') {
+      const fd = new FormData(form);
+      await fnFetch('calendar', null, { method: 'POST', body: JSON.stringify({ title: fd.get('title'), date: fd.get('date'), time: fd.get('time') || null, durationMin: Number(fd.get('durationMin')), cal: fd.get('cal') === 'familie' ? 'familie' : S.me.key, work: fd.get('work') === 'on', allDay: !fd.get('time') }) });
+      S.evRanges = []; toast(t().eventSaved); form.reset();
+      await Promise.all([loadWeek(), loadEvents(today(), addDays(today(), 6))]);
+    } else if (kind === 'place') {
+      const q = new FormData(form).get('q');
+      const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=6&language=${S.lang}&name=${encodeURIComponent(q)}`)).json();
+      placeDialog(j.results || []); return;
+    } else if (kind === 'birthday') {
+      const fd = new FormData(form), [, m, d] = String(fd.get('date')).split('-').map(Number);
+      const { error } = await sb.from('birthdays').insert({ name: String(fd.get('name')).trim(), month: m, day: d, year: Number(fd.get('year')) || null });
+      if (error) throw error; $dlg.close(); await loadBirthdays();
+    }
+    render();
+  } catch (e) { fail(e); } finally { if (btn) btn.disabled = false; }
+});
+// Wischen im Tagesbereich
+let touchX = null;
+document.addEventListener('touchstart', (e) => { touchX = e.target.closest('#daypanel') ? e.touches[0].clientX : null; }, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (touchX === null) return;
+  const dx = e.changedTouches[0].clientX - touchX; touchX = null;
+  if (Math.abs(dx) > 60) A.day(S.day + (dx < 0 ? 1 : -1));
+}, { passive: true });
+// Beim Zurückkehren zur App auffrischen
+let lastLoad = Date.now();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && Date.now() - lastLoad > 5 * 60e3) { lastLoad = Date.now(); S.evRanges = []; loadAll(); } });
+
+// ---------- Start ----------
+async function start(session) {
+  S.session = session;
+  if (!session) { render(); return; }
+  const { data: key } = await sb.rpc('my_key');
+  if (!key) { S.me = null; render(); return; }
+  const { data: members } = await sb.from('members').select('key,name,lang,color');
+  S.members = members || [];
+  S.me = S.members.find((m) => m.key === key);
+  if (!localStorage.getItem('lang')) S.lang = S.me.lang || 'de';
+  S.list = `${S.me.key}:privat`;
+  render();
+  await loadAll();
+  let timer;
+  const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { await loadTasks(); render(); }, 400); };
+  sb.channel('aldenios').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, refresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'subtasks' }, refresh).subscribe();
+}
+
+if (!configured) render();
+else {
+  const { data: { session } } = await sb.auth.getSession();
+  await start(session);
+  sb.auth.onAuthStateChange((evt, s) => { if (evt === 'SIGNED_IN' && !S.session) start(s); if (evt === 'SIGNED_OUT') { S.session = null; S.me = null; render(); } });
+}

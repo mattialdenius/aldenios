@@ -1,0 +1,4 @@
+node_modules/
+.env
+*.ics
+*service-account*.json

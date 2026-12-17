@@ -1,0 +1,156 @@
+// AldenIOs – Morgenbriefing per WhatsApp (läuft in GitHub Actions)
+// Gibt absichtlich keine Termine o. Ä. im Log aus, weil Action-Logs sichtbar sein können.
+import { createSign } from 'node:crypto';
+import { weatherText } from './weather-codes.mjs';
+
+const env = process.env;
+const TZ = 'Europe/Berlin';
+
+// Nur um 6:00 Berliner Zeit senden (zwei Zeitpläne decken Sommer- und Winterzeit ab).
+function shouldRun() {
+  if (env.FORCE === 'true') return true;
+  const sched = env.SCHEDULE || '';
+  const m = sched.match(/^\S+\s+(\d+)\s/);
+  if (!m) return false;
+  const hourUtc = Number(m[1]);
+  const now = new Date();
+  const berlinNoon = new Date(now.toLocaleString('en-US', { timeZone: TZ }));
+  const offset = Math.round((berlinNoon - new Date(now.toLocaleString('en-US', { timeZone: 'UTC' }))) / 3600000);
+  return hourUtc === 6 - offset;
+}
+
+const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
+
+async function googleToken() {
+  const sa = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT);
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/calendar.readonly', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
+  const sig = createSign('RSA-SHA256').update(unsigned).sign(sa.private_key).toString('base64url');
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${unsigned}.${sig}` }),
+  });
+  if (!r.ok) throw new Error('Google-Token: ' + r.status);
+  return (await r.json()).access_token;
+}
+
+async function events(token, calId) {
+  if (!calId) return [];
+  const u = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events`);
+  const start = new Date(today + 'T00:00:00Z'); start.setUTCHours(start.getUTCHours() - 3);
+  const end = new Date(today + 'T23:59:59Z'); end.setUTCHours(end.getUTCHours() + 3);
+  u.search = new URLSearchParams({ timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: 'true', orderBy: 'startTime', timeZone: TZ }).toString();
+  const r = await fetch(u, { headers: { Authorization: `Bearer ${token}` } });
+  if (!r.ok) { console.log('Kalender nicht lesbar:', r.status); return []; }
+  const j = await r.json();
+  return (j.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => {
+    const allDay = !!e.start?.date;
+    const startDay = allDay ? e.start.date : new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(e.start.dateTime));
+    const endDay = allDay ? e.end.date : startDay;
+    return {
+      title: e.summary ?? '', allDay,
+      onToday: allDay ? (startDay <= today && today < endDay) : startDay === today,
+      time: allDay ? '' : new Intl.DateTimeFormat('de-DE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(e.start.dateTime)),
+      work: e.extendedProperties?.private?.aldenios_work === '1',
+    };
+  }).filter((e) => e.onToday);
+}
+
+async function meal() {
+  if (!env.B44_TOKEN) return null;
+  const base = env.B44_API_BASE || 'https://mmmm-mumsigmatmedmatti.base44.app/api';
+  const get = async (p) => { const r = await fetch(base + p, { headers: { Authorization: `Bearer ${env.B44_TOKEN}` } }); if (!r.ok) throw new Error('Base44 ' + r.status); return r.json(); };
+  try {
+    const plans = await get('/entities/MealPlan?sort_by=-date&limit=20');
+    const p = plans.find((x) => x.date === today);
+    if (!p) return null;
+    const main = [], sides = [];
+    for (const d of p.dishes ?? []) {
+      const r = d.recipe_id ? await get(`/entities/Recipe/${d.recipe_id}`).catch(() => null) : null;
+      const name = r?.name ?? d.label; if (!name) continue;
+      (r?.type === 'Beilage' ? sides : main).push(name);
+    }
+    return { main, sides };
+  } catch (e) { console.log('Essensplan nicht lesbar'); return null; }
+}
+
+async function location() {
+  const fallback = { name: 'Freudenstadt', lat: 48.4637, lon: 8.4111 };
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) return fallback;
+  try {
+    const r = await fetch(`${env.SUPABASE_URL}/rest/v1/settings?key=eq.weather_location&select=value`, { headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}` } });
+    const j = await r.json();
+    return j?.[0]?.value ?? fallback;
+  } catch { return fallback; }
+}
+
+async function weather(loc) {
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=${encodeURIComponent(TZ)}&forecast_days=1`;
+  const j = await (await fetch(u)).json();
+  const d = j.daily;
+  return { code: d.weather_code[0], max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]), rain: d.precipitation_probability_max[0] };
+}
+
+const GREET = {
+  de: ['Guten Morgen', 'Einen schönen guten Morgen', 'Moin', 'Guten Morgen und einen guten Start'],
+  sv: ['God morgon', 'En riktigt god morgon', 'Hej och god morgon', 'God morgon och en bra start'],
+};
+
+function compose(lang, name, evs, w, loc, food) {
+  const L = lang === 'sv' ? 'sv-SE' : 'de-DE';
+  const dayTxt = new Intl.DateTimeFormat(L, { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  const g = GREET[lang][new Date().getUTCDate() % GREET[lang].length];
+  const t = lang === 'sv'
+    ? { today: 'Idag är det', ev: 'Dina händelser', none: 'Inga händelser idag – njut av dagen!', allday: 'heldag', work: 'jobb', fam: 'familj', weather: 'Väder i', rain: 'nederbörd', food: 'Dagens mat', with: 'med', nofood: 'Ingen mat planerad än.', bye: 'Ha en fin dag! 💛' }
+    : { today: 'Heute ist', ev: 'Deine Termine', none: 'Heute keine Termine – genieß den Tag!', allday: 'ganztägig', work: 'dienstlich', fam: 'Familie', weather: 'Wetter in', rain: 'Niederschlag', food: 'Essen heute', with: 'mit', nofood: 'Noch kein Essen geplant.', bye: 'Hab einen schönen Tag! 💛' };
+  const lines = [`☀️ ${g}, ${name}!`, `${t.today} ${dayTxt}.`, ''];
+  lines.push(`📅 ${t.ev}:`);
+  if (!evs.length) lines.push(t.none);
+  for (const e of evs) {
+    const tags = [e.fam ? t.fam : '', e.work ? t.work : ''].filter(Boolean).join(', ');
+    lines.push(`• ${e.allDay ? t.allday : e.time} ${e.title}${tags ? ` (${tags})` : ''}`);
+  }
+  lines.push('', `🌤️ ${t.weather} ${loc.name}: ${weatherText(w.code, lang)}, ${w.max}° / ${w.min}°, ${t.rain} ${w.rain ?? 0} %`, '');
+  if (food && food.main.length + food.sides.length) {
+    const main = food.main.join(', ') || food.sides.shift();
+    lines.push(`🍽️ ${t.food}: ${main}${food.sides.length ? ` ${t.with} ${food.sides.join(', ')}` : ''}`);
+  } else lines.push(`🍽️ ${t.nofood}`);
+  lines.push('', t.bye);
+  return lines.join('\n');
+}
+
+async function send(phone, apikey, text) {
+  const u = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(phone)}&text=${encodeURIComponent(text)}&apikey=${encodeURIComponent(apikey)}`;
+  const r = await fetch(u);
+  return r.ok;
+}
+
+async function main() {
+  if (!shouldRun()) { console.log('Nicht 6 Uhr in Berlin – übersprungen.'); return; }
+  const token = env.GOOGLE_SERVICE_ACCOUNT ? await googleToken() : null;
+  const fam = token ? (await events(token, env.CAL_FAMILIE)).map((e) => ({ ...e, fam: true })) : [];
+  const loc = await location();
+  const [w, food] = await Promise.all([weather(loc), meal()]);
+  const people = [
+    { key: 'matti', name: 'Matti', lang: 'de', cal: env.CAL_MATTI, phone: env.MATTI_PHONE, apikey: env.MATTI_CALLMEBOT_KEY },
+    { key: 'malin', name: 'Malin', lang: 'sv', cal: env.CAL_MALIN, phone: env.MALIN_PHONE, apikey: env.MALIN_CALLMEBOT_KEY },
+  ];
+  let failed = 0;
+  for (const p of people) {
+    if (env.DRY_RUN === '1') {
+      const own = token ? await events(token, p.cal) : [];
+      console.log(compose(p.lang, p.name, [...own, ...fam], w, loc, food ? { main: [...food.main], sides: [...food.sides] } : null) + '\n---');
+      continue;
+    }
+    if (!p.phone || !p.apikey) { console.log(`${p.name}: keine WhatsApp-Daten hinterlegt – übersprungen.`); continue; }
+    const own = token ? await events(token, p.cal) : [];
+    const evs = [...own, ...fam].sort((a, b) => (a.allDay ? '00:00' : a.time).localeCompare(b.allDay ? '00:00' : b.time));
+    const ok = await send(p.phone, p.apikey, compose(p.lang, p.name, evs, w, loc, food ? { main: [...food.main], sides: [...food.sides] } : null));
+    console.log(`${p.name}: ${ok ? 'gesendet' : 'FEHLER beim Senden'}`);
+    if (!ok) failed++;
+  }
+  if (failed) process.exit(1);
+}
+
+main().catch((e) => { console.error('Briefing fehlgeschlagen:', e.message); process.exit(1); });
