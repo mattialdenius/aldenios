@@ -594,9 +594,10 @@ async function start(session) {
   if (!session) { render(); return; }
   const { data: key } = await sb.rpc('my_key');
   if (!key) { S.me = null; render(); return; }
-  const { data: members } = await sb.from('members').select('key,name,lang,color');
+  const { data: members, error } = await sb.from('members').select('key,name,lang,color');
   S.members = members || [];
-  S.me = S.members.find((m) => m.key === key);
+  S.me = S.members.find((m) => m.key === key) || null;
+  if (error || !S.me) { render(); fail(error || new Error('Mitgliederliste nicht lesbar')); return; }
   if (!localStorage.getItem('lang')) S.lang = S.me.lang || 'de';
   S.list = `${S.me.key}:privat`;
   render();
