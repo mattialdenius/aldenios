@@ -11,7 +11,8 @@ const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 // ---------- Zustand ----------
 const S = {
   session: null, me: null, members: [], lang: localStorage.getItem('lang') || 'de',
-  tab: 'heute', day: 0, weekOffset: 0, monthOffset: 0, calView: localStorage.getItem('calView') === 'month' ? 'month' : 'week', list: null, sort: localStorage.getItem('sort') || 'urg',
+  // Tab und Liste bleiben beim Neuladen erhalten (sessionStorage: gilt nur für dieses Fenster)
+  tab: ['heute', 'tasks', 'cal'].includes(sessionStorage.getItem('tab')) ? sessionStorage.getItem('tab') : 'heute', day: 0, weekOffset: 0, monthOffset: 0, calView: localStorage.getItem('calView') === 'month' ? 'month' : 'week', list: null, sort: localStorage.getItem('sort') || 'urg',
   tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION,
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
 };
@@ -142,7 +143,7 @@ async function loadBirthdays() {
 
 async function loadAll() {
   const from = today(), to = addDays(from, 6);
-  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays()]);
+  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), S.tab === 'cal' ? loadCal() : null]);
   render();
 }
 
@@ -418,7 +419,7 @@ const A = {
   logout: async () => { await sb.auth.signOut(); location.reload(); },
   account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
-  tab: async (v) => { S.tab = v; render(); if (v === 'cal') { await loadCal(); render(); } },
+  tab: async (v) => { S.tab = v; sessionStorage.setItem('tab', v); render(); if (v === 'cal') { await loadCal(); render(); } },
   day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
   calnav: async (v) => {
     const k = S.calView === 'month' ? 'monthOffset' : 'weekOffset';
@@ -440,7 +441,7 @@ const A = {
     $dlg.close(); f.date.value = d; f.title.focus(); f.scrollIntoView({ behavior: 'smooth', block: 'center' });
   },
   evnew: (d) => openDialog(`<h2>${t().addEvent}</h2>${eventForm(d || today(), true)}`),
-  list: (v) => { S.list = v; render(); },
+  list: (v) => { S.list = v; sessionStorage.setItem('list', v); render(); },
   sort: (v) => { S.sort = v; localStorage.setItem('sort', v); render(); },
   toggle: (id) => toggleTask(id),
   subtoggle: async (id) => {
@@ -655,7 +656,8 @@ async function start(session) {
   S.me = S.members.find((m) => m.key === key) || null;
   if (error || !S.me) { render(); fail(error || new Error('Mitgliederliste nicht lesbar')); return; }
   if (!localStorage.getItem('lang')) S.lang = S.me.lang || 'de';
-  S.list = `${S.me.key}:privat`;
+  const savedList = sessionStorage.getItem('list');
+  S.list = listsFor().some((l) => l.id === savedList) ? savedList : `${S.me.key}:privat`;
   render();
   await loadAll();
   let timer;
