@@ -113,6 +113,8 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 600; }
 .progress { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .progress .track { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .progress .fill { height: 100%; border-radius: 3px; background: var(--accent); }
+.mini-progress { margin: 6px 0 0; gap: 8px; }
+.mini-progress .track { height: 5px; }
 .sub { display: flex; align-items: center; gap: 10px; min-height: 40px; background: none; border: none; padding: 0; color: var(--text2); font-size: 14px; text-align: left; }
 .sub i { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--off); display: grid; place-items: center; flex-shrink: 0; }
 .sub.on i { background: var(--accent); border-color: var(--accent); }
