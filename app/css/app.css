@@ -114,6 +114,9 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .t-work { background: var(--work-bg); color: var(--work-fg); } .t-rep { background: var(--fam-bg); color: var(--fam-fg); }
 .u3 { background: var(--u3-bg); color: var(--u3-fg); } .u2 { background: var(--u2-bg); color: var(--u2-fg); } .u1 { background: var(--u1-bg); color: var(--u1-fg); }
 .late { background: var(--late-bg); color: var(--late-fg); font-weight: 700; }
+.d-task { background: transparent !important; border: 2px solid var(--c); border-radius: 3px !important; box-sizing: border-box; }
+.wtask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.wtask .tag { white-space: nowrap; font-size: 12px; }
 .b-bday { background: #B0336E; } .t-bday { background: #FBE3EE; color: #8E2457; } .bdicon { color: #B0336E; display: inline-flex; vertical-align: middle; }
 .b-matti { background: var(--matti); } .b-malin { background: var(--malin); } .b-familie { background: var(--fam); }
 

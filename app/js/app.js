@@ -86,11 +86,20 @@ const listColor = (l) => (l.scope === 'dienstlich' ? 'var(--work-fg)' : l.owner 
 const ALL = 'alle';
 // Alle Aufgaben, die man sehen darf: genau die aus den eigenen sichtbaren Listen (keine fremden dienstlichen)
 const visibleTasks = () => { const ls = listsFor(); return S.tasks.filter((x) => ls.some((l) => inList(x, l))); };
-function catTag(x) {
+function taskCat(x) {
   const l = listsFor().find((k) => k.id === taskListId(x)) || { owner: x.owner, scope: x.scope };
-  const label = l.scope === 'familie' ? t().family : `${memberName(l.owner)} · ${x.also_other ? t().bothLists : t()[l.scope]}`;
-  return `<span class="tag cat" style="--c:${listColor(l)}">${esc(label)}</span>`;
+  return { color: listColor(l), label: l.scope === 'familie' ? t().family : `${memberName(l.owner)} · ${x.also_other ? t().bothLists : t()[l.scope]}` };
 }
+function catTag(x) { const c = taskCat(x); return `<span class="tag cat" style="--c:${c.color}">${esc(c.label)}</span>`; }
+// Kalender: offene Aufgaben mit Fälligkeitsdatum an diesem Tag (nur in der App, gleiche Sichtbarkeit wie „Alle Aufgaben“)
+function tasksDueOn(date) {
+  return sortTasks(visibleTasks().filter((x) => !x.done && x.due === date)).map((x) => {
+    const c = taskCat(x);
+    return { task: true, id: x.id, title: x.title, cal: 'task', color: c.color, catLabel: c.label, time: '', date };
+  });
+}
+function calEntriesOn(date) { const evs = eventsOn(date); return evs === null ? null : [...evs, ...tasksDueOn(date)]; }
+const evDot = (e) => (e.task ? `<span class="d d-task" style="--c:${e.color}"></span>` : `<span class="d b-${esc(e.cal)}"></span>`);
 function inList(task, l) {
   if (l.scope === 'familie') return task.scope === 'familie';
   if (task.owner !== l.owner) return false;
@@ -397,6 +406,7 @@ function taskCard(x, withCat = false) {
 }
 
 function evLine(e) {
+  if (e.task) return `<div class="we"><span class="d d-task" style="--c:${e.color}"></span><span class="tm small">${esc(t().taskWord)}</span><span class="wtask"><span>${esc(e.title)}</span><span class="tag cat" style="--c:${e.color}">${esc(e.catLabel)}</span></span></div>`;
   return `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
 }
 function evList(evs) {
@@ -421,10 +431,10 @@ function viewCal() {
     const heads = [...Array(7)].map((_, i) => `<div class="mhead">${esc(fmt(addDays(start, i), { weekday: 'short' }).replace('.', '').slice(0, 2))}</div>`).join('');
     const cells = [];
     for (let d = start; d <= end; d = addDays(d, 1)) {
-      const evs = eventsOn(d), n = evs?.length || 0;
-      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me"><span class="d b-${esc(e.cal)}"></span><span class="mt">${e.bday ? '' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
+      const evs = calEntriesOn(d), n = evs?.length || 0;
+      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me ${e.task ? 'me-task' : ''}">${evDot(e)}<span class="mt">${e.bday || e.task ? '' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
         + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
-      const dots = evs === null ? '' : `<div class="mdots">${evs.slice(0, 4).map((e) => `<span class="d b-${esc(e.cal)}"></span>`).join('')}</div>`;
+      const dots = evs === null ? '' : `<div class="mdots">${evs.slice(0, 4).map(evDot).join('')}</div>`;
       const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${n ? n + ' ' + t().eventsWord : t().free}`;
       cells.push(`<button class="mday ${d.slice(0, 7) !== mo ? 'other' : ''} ${d === today() ? 'today' : ''}" data-a="calday" data-v="${d}" aria-label="${esc(label)}"><span class="mnum">${parse(d).getDate()}</span><div class="mevs">${items}</div>${dots}</button>`);
     }
@@ -433,7 +443,7 @@ function viewCal() {
   } else {
     const start = addDays(mondayOf(today()), S.weekOffset * 7);
     const days = [...Array(7)].map((_, i) => addDays(start, i));
-    body = `<div class="card wlist">${days.map((d) => `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''}"><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${evList(eventsOn(d))}</div></div>`).join('')}</div>`;
+    body = `<div class="card wlist">${days.map((d) => `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''}"><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${evList(calEntriesOn(d))}</div></div>`).join('')}</div>`;
     const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
     title = `${t().week} ${kw}`;
     unit = 'week';
@@ -501,7 +511,7 @@ const A = {
     else { const f = monthStart(), ws = S.monthOffset === 0 ? mondayOf(today()) : mondayOf(f); S.weekOffset = Math.round((parse(ws) - parse(mondayOf(today()))) / (7 * 864e5)); }
     S.calView = v; localStorage.setItem('calView', v); render(); await loadCal(); render();
   },
-  calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${evList(eventsOn(d))}</div></div>
+  calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${evList(calEntriesOn(d))}</div></div>
     <div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="primary" data-a="caladd" data-v="${d}">${t().addEvent}</button></div>`),
   // Schmaler Bildschirm: Formular als Fenster; breit: Formular in der Seitenspalte
   caladd: (d) => {
