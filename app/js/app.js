@@ -64,7 +64,16 @@ function listsFor() {
 }
 const memberName = (key) => S.members.find((m) => m.key === key)?.name ?? key;
 const listLabel = (l) => (l.scope === 'familie' ? t().family : `${memberName(l.owner)} · ${t()[l.scope]}`);
-const listColor = (l) => (l.owner ? `var(--${l.owner})` : 'var(--fam)');
+// Farbe je Liste: Person (privat), Violett (dienstlich), Grün (Familie)
+const listColor = (l) => (l.scope === 'dienstlich' ? 'var(--work-fg)' : l.owner ? `var(--${l.owner})` : 'var(--fam)');
+const ALL = 'alle';
+// Alle Aufgaben, die man sehen darf: genau die aus den eigenen sichtbaren Listen (keine fremden dienstlichen)
+const visibleTasks = () => { const ls = listsFor(); return S.tasks.filter((x) => ls.some((l) => inList(x, l))); };
+function catTag(x) {
+  const l = listsFor().find((k) => k.id === taskListId(x)) || { owner: x.owner, scope: x.scope };
+  const label = l.scope === 'familie' ? t().family : `${memberName(l.owner)} · ${x.also_other ? t().bothLists : t()[l.scope]}`;
+  return `<span class="tag cat" style="--c:${listColor(l)}">${esc(label)}</span>`;
+}
 function inList(task, l) {
   if (l.scope === 'familie') return task.scope === 'familie';
   if (task.owner !== l.owner) return false;
@@ -269,15 +278,16 @@ function repeatLabel(r) {
   else s = r.every === 1 ? L.unit1[r.unit] : `${L.every} ${r.every} ${L.unit[r.unit]}`;
   return r.mode === 'after' ? `${s} ${L.afterDone}` : s;
 }
-function chips(x, showOwner) {
+function chips(x, showOwner, cat = false) {
   const L = t(), late = x.due && x.due < today();
   const ok = ownerKey(x);
   return `<div class="tags">
+    ${cat ? catTag(x) : ''}
     ${showOwner ? `<span class="tag t-${ok}">${esc(ok === 'familie' ? L.family : memberName(ok))}</span>` : ''}
     <span class="tag u${x.urgency}">${L.urg[x.urgency]}</span>
     <span class="tag">${L.dur[x.duration]}</span>
     ${x.due ? `<span class="tag ${late ? 'late' : ''}">${late ? L.overdue + ' · ' : L.due + ' '}${esc(fmt(x.due, { day: 'numeric', month: 'short' }))}</span>` : ''}
-    ${x.also_other ? `<span class="tag t-work">${L.bothLists}</span>` : ''}
+    ${x.also_other && !cat ? `<span class="tag t-work">${L.bothLists}</span>` : ''}
     ${x.repeat ? `<span class="tag t-rep">↻ ${esc(repeatLabel(x.repeat))}</span>` : ''}
   </div>`;
 }
@@ -292,19 +302,20 @@ function urgentCard() {
 
 function viewTasks() {
   const lists = listsFor();
-  if (!S.list || !lists.some((l) => l.id === S.list)) S.list = lists[0].id;
-  const cur = lists.find((l) => l.id === S.list);
+  if (S.list !== ALL && !lists.some((l) => l.id === S.list)) S.list = ALL;
+  const all = S.list === ALL, cur = lists.find((l) => l.id === S.list);
   const since = Date.now() - 7 * 864e5;
-  const inCur = S.tasks.filter((x) => inList(x, cur));
+  const inCur = all ? visibleTasks() : S.tasks.filter((x) => inList(x, cur));
   const open = sortTasks(inCur.filter((x) => !x.done));
   const done = inCur.filter((x) => x.done && new Date(x.done_at).getTime() >= since).sort((a, b) => b.done_at.localeCompare(a.done_at));
-  const side = lists.map((l) => `<button data-a="list" data-v="${l.id}" ${S.list === l.id ? 'aria-current="true"' : ''}><span class="dot" style="background:${listColor(l)}"></span><span>${esc(listLabel(l))}</span><span class="n">${S.tasks.filter((x) => !x.done && inList(x, l)).length}</span></button>`).join('');
-  const cards = open.length ? open.map(taskCard).join('') : `<div class="empty">${t().emptyList}</div>`;
-  const doneHtml = done.length ? `<div class="donehead">${t().done}</div>${done.map((x) => `<div class="doneitem">${checkBtn(x)}<span>${esc(x.title)}</span></div>`).join('')}` : '';
+  const allBtn = `<button data-a="list" data-v="${ALL}" ${all ? 'aria-current="true"' : ''}><span class="dot dot-all"></span><span>${t().allLists}</span><span class="n">${visibleTasks().filter((x) => !x.done).length}</span></button>`;
+  const side = allBtn + lists.map((l) => `<button data-a="list" data-v="${l.id}" ${S.list === l.id ? 'aria-current="true"' : ''}><span class="dot" style="background:${listColor(l)}"></span><span>${esc(listLabel(l))}</span><span class="n">${S.tasks.filter((x) => !x.done && inList(x, l)).length}</span></button>`).join('');
+  const cards = open.length ? open.map((x) => taskCard(x, all)).join('') : `<div class="empty">${t().emptyList}</div>`;
+  const doneHtml = done.length ? `<div class="donehead">${t().done}</div>${done.map((x) => `<div class="doneitem">${checkBtn(x)}<span>${esc(x.title)}</span>${all ? catTag(x) : ''}</div>`).join('')}` : '';
   return `<div class="row">
     <aside class="card lists">${side}<div class="small muted" style="padding:10px 8px 2px">${t().privacy}</div></aside>
     <section class="grow" style="display:flex;flex-direction:column;gap:12px">
-      <div class="toolbar"><h2 style="font-size:24px">${esc(listLabel(cur))}</h2>
+      <div class="toolbar"><h2 style="font-size:24px">${esc(all ? t().allLists : listLabel(cur))}</h2>
         <div class="tools"><span class="small muted">${t().sortBy}</span>
           <div class="seg" role="group" aria-label="${t().sortBy}"><button data-a="sort" data-v="urg" aria-pressed="${S.sort === 'urg'}">${t().urgency}</button><button data-a="sort" data-v="dur" aria-pressed="${S.sort === 'dur'}">${t().duration}</button></div>
           <button class="primary" data-a="newtask">${I.plus}${t().newTask}</button>
@@ -315,13 +326,14 @@ function viewTasks() {
   </div>`;
 }
 
-function taskCard(x) {
+function taskCard(x, withCat = false) {
   const subs = S.subs.filter((s) => s.task_id === x.id);
   const n = subs.filter((s) => s.done).length, pct = subs.length ? Math.round((n / subs.length) * 100) : 0;
   const canEdit = x.scope !== 'dienstlich' || x.owner === S.me.key;
   const subHtml = subs.length ? `<div class="subs"><div class="progress"><div class="track"><div class="fill" style="width:${pct}%"></div></div><b class="small">${pct} %</b></div>
     ${subs.map((s) => `<button class="sub ${s.done ? 'on' : ''}" data-a="subtoggle" data-v="${s.id}" aria-pressed="${s.done}"><i>${s.done ? I.check(14) : ''}</i><span>${esc(s.title)}</span></button>`).join('')}</div>` : '';
-  return `<article class="card task"><div class="head">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, false)}</div>
+  const cat = withCat ? listsFor().find((k) => k.id === taskListId(x)) : null;
+  return `<article class="card task ${withCat ? 'withcat' : ''}" ${withCat ? `style="--c:${listColor(cat || x)}"` : ''}><div class="head">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, false, withCat)}</div>
     ${canEdit ? `<div class="acts"><button class="iconbtn ghost" data-a="move" data-v="${x.id}" aria-label="${t().move}">${I.move}</button><button class="iconbtn ghost" data-a="edittask" data-v="${x.id}" aria-label="${t().edit}">${I.edit}</button></div>` : ''}</div>${subHtml}</article>`;
 }
 
@@ -657,7 +669,7 @@ async function start(session) {
   if (error || !S.me) { render(); fail(error || new Error('Mitgliederliste nicht lesbar')); return; }
   if (!localStorage.getItem('lang')) S.lang = S.me.lang || 'de';
   const savedList = sessionStorage.getItem('list');
-  S.list = listsFor().some((l) => l.id === savedList) ? savedList : `${S.me.key}:privat`;
+  S.list = savedList === ALL || listsFor().some((l) => l.id === savedList) ? savedList : ALL;
   render();
   await loadAll();
   let timer;
