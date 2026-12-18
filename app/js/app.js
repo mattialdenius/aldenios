@@ -116,7 +116,22 @@ async function loadEvents(from, to) {
 }
 function eventsOn(date) {
   const r = [...S.evRanges].reverse().find((x) => x.from <= date && x.to >= date);
-  return r ? r.list.filter((e) => e.date === date).sort((a, b) => (a.time || '').localeCompare(b.time || '')) : null;
+  if (!r) return null;
+  const evs = r.list.filter((e) => e.date === date).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+  // Im Dashboard eingetragene Geburtstage zuerst; doppelte (schon als Google-Termin vorhanden) weglassen
+  const bdays = birthdaysOn(date).filter((b) => !evs.some((e) => e.title.toLowerCase().includes(b.name.toLowerCase())));
+  return [...bdays, ...evs];
+}
+function birthdaysOn(date) {
+  const y = Number(date.slice(0, 4)), md = date.slice(5);
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return S.birthdays.filter((b) => {
+    const bmd = `${pad(b.month)}-${pad(b.day)}`;
+    return bmd === md || (!leap && bmd === '02-29' && md === '02-28');
+  }).map((b) => {
+    const age = b.year ? y - b.year : null;
+    return { title: age ? `${b.name} (${age})` : b.name, name: b.name, cal: 'bday', bday: true, time: '', date };
+  });
 }
 
 async function loadMeals() {
@@ -165,6 +180,7 @@ function header() {
 }
 
 function evTags(e) {
+  if (e.bday) return `<span class="tag t-bday">${esc(t().birthday)}</span>`;
   const who = e.cal === 'familie' ? t().family : memberName(e.cal);
   return `<span class="tag t-${esc(e.cal)}">${esc(who)}</span>${e.work ? `<span class="tag t-work">${esc(t().work)}</span>` : ''}`;
 }
@@ -179,7 +195,7 @@ function viewHeute() {
   }).join('');
   const evHtml = evs === null ? `<div class="${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</div>`
     : evs.length === 0 ? `<div class="empty">${t().noEvents}</div>`
-    : evs.map((e) => `<div class="ev"><div class="bar b-${esc(e.cal)}"></div><div class="time">${e.time || `<span class="small muted">${t().allDay}</span>`}</div><div class="body"><div class="title">${esc(e.title)}</div><div class="tags">${evTags(e)}</div></div></div>`).join('');
+    : evs.map((e) => `<div class="ev"><div class="bar b-${esc(e.cal)}"></div><div class="time">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || `<span class="small muted">${t().allDay}</span>`}</div><div class="body"><div class="title">${esc(e.title)}</div><div class="tags">${evTags(e)}</div></div></div>`).join('');
 
   return `<div class="row">
     <section class="card grow" id="daypanel">
@@ -326,7 +342,7 @@ function taskCard(x) {
 }
 
 function evLine(e) {
-  return `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
+  return `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
 }
 function evList(evs) {
   return evs === null ? `<span class="small ${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</span>`
@@ -351,7 +367,7 @@ function viewCal() {
     const cells = [];
     for (let d = start; d <= end; d = addDays(d, 1)) {
       const evs = eventsOn(d), n = evs?.length || 0;
-      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me"><span class="d b-${esc(e.cal)}"></span><span class="mt">${e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
+      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me"><span class="d b-${esc(e.cal)}"></span><span class="mt">${e.bday ? '🎂 ' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
         + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
       const dots = evs === null ? '' : `<div class="mdots">${evs.slice(0, 4).map((e) => `<span class="d b-${esc(e.cal)}"></span>`).join('')}</div>`;
       const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${n ? n + ' ' + t().eventsWord : t().free}`;
