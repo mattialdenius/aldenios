@@ -103,6 +103,26 @@ async function location() {
   } catch { return fallback; }
 }
 
+// Offene Aufgaben, die heute fällig oder überfällig sind (alle; gefiltert wird pro Person).
+async function dueTasks() {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) return [];
+  try {
+    const q = new URLSearchParams({ select: 'title,owner,scope,also_other,urgency,due', done: 'eq.false', due: `lte.${today}` });
+    const r = await fetch(`${env.SUPABASE_URL}/rest/v1/tasks?${q}`, { headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}` } });
+    if (!r.ok) { console.log('Aufgaben nicht lesbar:', r.status); return []; }
+    return await r.json();
+  } catch { console.log('Aufgaben nicht lesbar'); return []; }
+}
+
+// Sichtbarkeit wie in der App: eigene Aufgaben (privat + dienstlich), Familienliste
+// und die privaten des Partners – dienstliche des anderen nie (außer auch privat markiert).
+function tasksFor(key, all) {
+  const late = (x) => (x.due < today ? 1 : 0);
+  return all
+    .filter((x) => x.scope === 'familie' || x.owner === key || x.scope === 'privat' || x.also_other)
+    .sort((a, b) => late(b) - late(a) || b.urgency - a.urgency || a.due.localeCompare(b.due) || a.title.localeCompare(b.title));
+}
+
 async function weather(loc) {
   const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=${encodeURIComponent(TZ)}&forecast_days=1`;
   const j = await (await fetch(u)).json();
@@ -115,19 +135,30 @@ const GREET = {
   sv: ['God morgon', 'En riktigt god morgon', 'Hej och god morgon', 'God morgon och en bra start'],
 };
 
-function compose(lang, name, evs, w, loc, food) {
+function compose(lang, key, name, evs, tasks, w, loc, food) {
   const L = lang === 'sv' ? 'sv-SE' : 'de-DE';
   const dayTxt = new Intl.DateTimeFormat(L, { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const g = GREET[lang][new Date().getUTCDate() % GREET[lang].length];
   const t = lang === 'sv'
-    ? { today: 'Idag är det', ev: 'Dina händelser', none: 'Inga händelser idag – njut av dagen!', allday: 'heldag', work: 'jobb', fam: 'familj', weather: 'Väder i', rain: 'nederbörd', food: 'Dagens mat', with: 'med', nofood: 'Ingen mat planerad än.', bye: 'Ha en fin dag! 💛' }
-    : { today: 'Heute ist', ev: 'Deine Termine', none: 'Heute keine Termine – genieß den Tag!', allday: 'ganztägig', work: 'dienstlich', fam: 'Familie', weather: 'Wetter in', rain: 'Niederschlag', food: 'Essen heute', with: 'mit', nofood: 'Noch kein Essen geplant.', bye: 'Hab einen schönen Tag! 💛' };
+    ? { today: 'Idag är det', ev: 'Dina händelser', none: 'Inga händelser idag – njut av dagen!', allday: 'heldag', work: 'jobb', fam: 'familj', tasks: 'Dina uppgifter idag', notasks: 'Inga uppgifter förfaller idag.', overdue: 'försenad sedan', urgent: 'brådskande', privat: 'privat', dienstlich: 'jobb', weather: 'Väder i', rain: 'nederbörd', food: 'Dagens mat', with: 'med', nofood: 'Ingen mat planerad än.', bye: 'Ha en fin dag! 💛' }
+    : { today: 'Heute ist', ev: 'Deine Termine', none: 'Heute keine Termine – genieß den Tag!', allday: 'ganztägig', work: 'dienstlich', fam: 'Familie', tasks: 'Deine Aufgaben heute', notasks: 'Heute ist keine Aufgabe fällig.', overdue: 'überfällig seit', urgent: 'dringend', privat: 'privat', dienstlich: 'dienstlich', weather: 'Wetter in', rain: 'Niederschlag', food: 'Essen heute', with: 'mit', nofood: 'Noch kein Essen geplant.', bye: 'Hab einen schönen Tag! 💛' };
   const lines = [`☀️ ${g}, ${name}!`, `${t.today} ${dayTxt}.`, ''];
   lines.push(`📅 ${t.ev}:`);
   if (!evs.length) lines.push(t.none);
   for (const e of evs) {
     const tags = [e.fam ? t.fam : '', e.work ? t.work : ''].filter(Boolean).join(', ');
     lines.push(`• ${e.allDay ? t.allday : e.time} ${e.title}${tags ? ` (${tags})` : ''}`);
+  }
+  lines.push('', `✅ ${t.tasks}:`);
+  if (!tasks.length) lines.push(t.notasks);
+  const other = { matti: 'Malin', malin: 'Matti' }[key];
+  const dShort = (d) => new Intl.DateTimeFormat(L, { timeZone: 'UTC', day: 'numeric', month: 'short' }).format(new Date(d + 'T12:00:00Z'));
+  for (const x of tasks) {
+    const cat = x.scope === 'familie' ? t.fam
+      : x.owner === key ? (x.also_other ? `${t.privat}+${t.dienstlich}` : t[x.scope])
+      : `${other}, ${t.privat}`;
+    const tags = [cat, x.urgency === 3 ? t.urgent : '', x.due < today ? `${t.overdue} ${dShort(x.due)}` : ''].filter(Boolean).join(', ');
+    lines.push(`${x.due < today ? '⚠️' : '•'} ${x.title} (${tags})`);
   }
   lines.push('', `🌤️ ${t.weather} ${loc.name}: ${weatherText(w.code, lang)}, ${w.max}° / ${w.min}°, ${t.rain} ${w.rain ?? 0} %`, '');
   if (food && food.main.length + food.sides.length) {
@@ -150,7 +181,7 @@ async function main() {
   const token = env.GOOGLE_SERVICE_ACCOUNT ? await googleToken() : null;
   const fam = token ? (await events(token, env.CAL_FAMILIE)).map((e) => ({ ...e, fam: true })) : [];
   const loc = await location();
-  const [w, food] = await Promise.all([weather(loc), meal()]);
+  const [w, food, allTasks] = await Promise.all([weather(loc), meal(), dueTasks()]);
   const people = [
     { key: 'matti', name: 'Matti', lang: 'de', cal: env.CAL_MATTI, phone: env.MATTI_PHONE, apikey: env.MATTI_CALLMEBOT_KEY },
     { key: 'malin', name: 'Malin', lang: 'sv', cal: env.CAL_MALIN, phone: env.MALIN_PHONE, apikey: env.MALIN_CALLMEBOT_KEY },
@@ -159,13 +190,13 @@ async function main() {
   for (const p of people) {
     if (env.DRY_RUN === '1') {
       const own = token ? await events(token, p.cal) : [];
-      console.log(compose(p.lang, p.name, [...own, ...fam], w, loc, food ? { main: [...food.main], sides: [...food.sides] } : null) + '\n---');
+      console.log(compose(p.lang, p.key, p.name, [...own, ...fam], tasksFor(p.key, allTasks), w, loc, food ? { main: [...food.main], sides: [...food.sides] } : null) + '\n---');
       continue;
     }
     if (!p.phone || !p.apikey) { console.log(`${p.name}: keine WhatsApp-Daten hinterlegt – übersprungen.`); continue; }
     const own = token ? await events(token, p.cal) : [];
     const evs = [...own, ...fam].sort((a, b) => (a.allDay ? '00:00' : a.time).localeCompare(b.allDay ? '00:00' : b.time));
-    const ok = await send(p.phone, p.apikey, compose(p.lang, p.name, evs, w, loc, food ? { main: [...food.main], sides: [...food.sides] } : null));
+    const ok = await send(p.phone, p.apikey, compose(p.lang, p.key, p.name, evs, tasksFor(p.key, allTasks), w, loc, food ? { main: [...food.main], sides: [...food.sides] } : null));
     console.log(`${p.name}: ${ok ? 'gesendet' : 'FEHLER beim Senden'}`);
     if (!ok) failed++;
   }
