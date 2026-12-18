@@ -311,7 +311,12 @@ const checkBtn = (x) => `<button class="check ${x.done ? 'on' : ''}" data-a="tog
 
 function urgentCard() {
   const open = sortTasks(S.tasks.filter((x) => !x.done && (x.scope !== 'dienstlich' || x.owner === S.me.key))).slice(0, 4);
-  const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body"><div style="font-weight:600">${esc(x.title)}</div>${chips(x, true)}</div></div>`).join('')
+  const bar = (x) => {
+    const subs = S.subs.filter((s) => s.task_id === x.id); if (!subs.length) return '';
+    const pct = Math.round((subs.filter((s) => s.done).length / subs.length) * 100);
+    return `<div class="progress mini-progress" role="img" aria-label="${pct} %"><div class="track"><div class="fill" style="width:${pct}%"></div></div><span class="small muted">${pct} %</span></div>`;
+  };
+  const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body"><div style="font-weight:600">${esc(x.title)}</div>${chips(x, true)}${bar(x)}</div></div>`).join('')
     : `<div class="muted">${t().nothingUrgent}</div>`;
   return `<section class="card"><div class="toolbar"><h2 style="font-size:20px">${t().urgentTitle}</h2><button class="secondary" data-a="tab" data-v="tasks">${t().allTasks}</button></div><div class="urgent-grid">${items}</div></section>`;
 }
@@ -417,7 +422,7 @@ function eventForm(date = today(), inDialog = false) {
     <label class="field">${L.fTitle}<input name="title" required maxlength="200"></label>
     <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label><label class="field">${L.fTime}<input type="time" name="time"></label></div>
     <div class="cols"><label class="field">${L.fDuration}<select name="durationMin">${[30, 60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${m < 60 ? m + ' ' + L.min : m / 60 + ' ' + L.hours}</option>`).join('')}</select></label>
-    <label class="field">${L.fCal}<select name="cal"><option value="me">${L.mine} (${esc(S.me.name)})</option><option value="familie">${L.family}</option></select></label></div>
+    <label class="field">${L.fCal}<select name="cal"><option value="familie" selected>${L.family}</option><option value="me">${L.mine} (${esc(S.me.name)})</option></select></label></div>
     <label class="checkline"><input type="checkbox" name="work">${L.work}</label>
     <div class="small muted">${L.allDay}: ${L.fTime} ${S.lang === 'sv' ? 'tom' : 'leer lassen'}.</div>
     ${inDialog ? `<div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>` : `<button class="primary" type="submit">${L.save}</button>`}
