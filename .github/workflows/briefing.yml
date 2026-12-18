@@ -2,9 +2,15 @@ name: Morgenbriefing
 
 on:
   schedule:
-    # 04:00 und 05:00 UTC – das Skript sendet nur bei 6:00 Berliner Zeit (Sommer- und Winterzeit)
-    - cron: "0 4 * * *"
-    - cron: "0 5 * * *"
+    # Berliner Zeit: Mo–Fr Matti 6:00, Malin 6:30; Sa–So beide 8:00.
+    # Je zwei UTC-Stunden (Sommer- und Winterzeit); das Skript sendet nur zur passenden.
+    # Jede Stunde als eigene Zeile, damit das Skript am Zeitplan erkennt, welcher Lauf es ist.
+    - cron: "0 4 * * 1-5"
+    - cron: "0 5 * * 1-5"
+    - cron: "30 4 * * 1-5"
+    - cron: "30 5 * * 1-5"
+    - cron: "0 6 * * 0,6"
+    - cron: "0 7 * * 0,6"
   workflow_dispatch:
     inputs:
       force:
