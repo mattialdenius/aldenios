@@ -31,6 +31,8 @@ export const T = {
     noAccess: 'Dieses Google-Konto hat keinen Zugang zu AldenIOs.', logout: 'Abmelden', account: 'Konto',
     notConfigured: 'AldenIOs ist noch nicht eingerichtet: In js/config.js fehlen die Supabase-Angaben.',
     offline: 'Keine Verbindung. Änderungen gehen erst online.',
+    greetMorning: 'Guten Morgen', greetDay: 'Hallo', greetEvening: 'Guten Abend', next: 'Als Nächstes', at: 'um', inMin: 'Min', inHours: 'Std', now: 'jetzt',
+    events: 'Termine', eventWord: 'Termin', freeShort: 'frei', openWord: 'offen', add: 'Neu anlegen', addWhat: 'Was möchtest du anlegen?', nav: 'Navigation', lists: 'Listen',
   },
   sv: {
     locale: 'sv-SE',
@@ -63,6 +65,8 @@ export const T = {
     noAccess: 'Det här Google-kontot har ingen åtkomst till AldenIOs.', logout: 'Logga ut', account: 'Konto',
     notConfigured: 'AldenIOs är inte konfigurerat än: Supabase-uppgifterna saknas i js/config.js.',
     offline: 'Ingen anslutning. Ändringar sparas först när du är online.',
+    greetMorning: 'God morgon', greetDay: 'Hej', greetEvening: 'God kväll', next: 'Härnäst', at: 'kl.', inMin: 'min', inHours: 'tim', now: 'nu',
+    events: 'Händelser', eventWord: 'händelse', freeShort: 'ledig', openWord: 'öppna', add: 'Lägg till', addWhat: 'Vad vill du lägga till?', nav: 'Navigering', lists: 'Listor',
   },
 };
 
