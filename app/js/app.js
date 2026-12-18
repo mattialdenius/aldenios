@@ -50,7 +50,24 @@ const I = {
   cloud: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 17a4 4 0 0 1 .5-8 5 5 0 0 1 9.6 1.5A3.5 3.5 0 0 1 17 17z"/></svg>',
   meal: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 7c0-1 1-1 1-2M13 7c0-1 1-1 1-2"/></svg>',
   gift: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M4 14h16M12 10v10M12 10c-2-4-6-3-5 0M12 10c2-4 6-3 5 0"/></svg>',
+  tabHome: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  tabTasks: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>',
+  tabCal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  plusBig: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
+// Wettersymbol passend zum WMO-Code
+function wIcon(code, s = 40) {
+  const c = '<path d="M7 15h10a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.5-1A4.5 4.5 0 0 0 7 15z"/>';
+  let p;
+  if (code === 0 || code === 1) p = '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>';
+  else if (code === 2) p = '<path d="M8 3.5v1.2M3.5 8h1.2M4.8 4.8l.9.9M12 6.2a4 4 0 0 0-7 3.3"/><path d="M9 19h9a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.5-.8A3.9 3.9 0 0 0 9 19z"/>';
+  else if ((code >= 71 && code <= 77) || code === 85 || code === 86) p = c + '<path d="M9 19h.01M12 21h.01M15 19h.01"/>';
+  else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) p = c + '<path d="M9 18l-1 3M13 18l-1 3M17 18l-1 3"/>';
+  else if (code >= 95) p = c + '<path d="M12 16l-2 4h3l-2 3"/>';
+  else if (code === 45 || code === 48) p = '<path d="M4 9h16M3 13h18M5 17h14"/>';
+  else p = c;
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+}
 
 // ---------- Listen ----------
 function listsFor() {
@@ -172,53 +189,73 @@ async function loadAll() {
 }
 
 // ---------- Ansichten ----------
-function header() {
-  const w = S.weather?.current;
-  const meInitial = esc(S.me.name[0]);
-  return `<header class="top">
-    <div class="brand"><div class="logo">${I.home}</div><div><div class="brand-name">Alden<span>IOs</span></div><div class="sub">${esc(fmt(today(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div></div></div>
+function topbar() {
+  return `<div class="hbar"><div class="brand-name">Alden<span>IOs</span></div>
     <div class="top-right">
-      <button class="chip-btn" data-a="place">${I.cloud}<b>${w ? Math.round(w.temperature_2m) + '°' : '–'}</b><span class="muted">${esc(S.location.name)}</span></button>
-      <div class="seg" role="group" aria-label="Sprache / Språk">
-        <button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button>
-      </div>
-      <button class="avatar ${S.me.key}" data-a="account" aria-label="${esc(t().account)}: ${esc(S.me.name)}">${meInitial}</button>
-    </div>
-  </header>
-  <nav class="tabs">${['heute', 'tasks', 'cal'].map((k) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${t()[k]}</button>`).join('')}</nav>`;
+      <div class="seg glass" role="group" aria-label="Sprache / Språk"><button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button></div>
+      <button class="avatar ${esc(S.me.key)}" data-a="account" aria-label="${esc(t().account)}: ${esc(S.me.name)}">${esc(S.me.name[0])}</button>
+    </div></div>`;
+}
+// Leiste unten: Heute, Aufgaben, Kalender und „+“
+function dock() {
+  const tabs = [['heute', I.tabHome], ['tasks', I.tabTasks], ['cal', I.tabCal]];
+  return `<nav class="dock glass" aria-label="${esc(t().nav)}">${tabs.map(([k, ic]) => `<button data-a="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}" ${S.tab === k ? 'aria-current="page"' : ''} aria-label="${esc(t()[k])}">${ic}<span>${esc(t()[k])}</span></button>`).join('')}
+    <button class="dock-add" data-a="add" aria-label="${esc(t().add)}">${I.plusBig}</button></nav>`;
 }
 
-function evTags(e) {
-  if (e.bday) return `<span class="tag t-bday">${esc(t().birthday)}</span>`;
-  const who = e.cal === 'familie' ? t().family : memberName(e.cal);
-  return `<span class="tag t-${esc(e.cal)}">${esc(who)}</span>${e.work ? `<span class="tag t-work">${esc(t().work)}</span>` : ''}`;
+const evWho = (e) => (e.bday ? t().birthday : `${e.cal === 'familie' ? t().family : memberName(e.cal)}${e.work ? ' · ' + t().work : ''}`);
+function evRow(e) {
+  const time = e.bday ? '' : e.time || t().allDay;
+  return `<div class="evrow"><div class="evicon ib-${esc(e.cal)}">${e.bday ? I.gift : `<span class="d b-${esc(e.cal)}"></span>`}</div>
+    <div class="evtext"><div class="title">${esc(e.title)}</div><div class="small muted">${esc(evWho(e))}</div></div>
+    <div class="evtime">${esc(time)}</div></div>`;
+}
+
+// Nächster Termin heute mit Countdown
+function nextCard() {
+  if (S.day !== 0) return '';
+  const evs = eventsOn(today()); if (!evs) return '';
+  const now = new Date(), nowM = now.getHours() * 60 + now.getMinutes();
+  const e = evs.find((x) => x.time && Number(x.time.slice(0, 2)) * 60 + Number(x.time.slice(3)) >= nowM - 5);
+  if (!e) return '';
+  const diff = Number(e.time.slice(0, 2)) * 60 + Number(e.time.slice(3)) - nowM, L = t();
+  const big = diff <= 0 ? L.now : diff < 60 ? `${diff}<small> ${L.inMin}</small>` : `${Math.floor(diff / 60)}<small> ${L.inHours}</small>${diff % 60 ? ` ${diff % 60}<small> ${L.inMin}</small>` : ''}`;
+  return `<section class="nextcard"><div><div class="nlabel">${esc(L.next)} · ${esc(evWho(e))}</div><div class="ntitle">${esc(e.title)} ${esc(L.at)} ${esc(e.time)}</div></div><div class="nbig">${big}</div></section>`;
+}
+
+function heroHeute() {
+  const L = t(), h = new Date().getHours();
+  const greet = h < 11 ? L.greetMorning : h < 18 ? L.greetDay : L.greetEvening;
+  const W = S.weather?.current;
+  const wx = W ? `<button class="hweather" data-a="place" aria-label="${esc(L.weather)} · ${esc(L.changePlace)}">${wIcon(W.weather_code)}<span class="htemp">${Math.round(W.temperature_2m)}°</span><span class="hsub small">${esc((WEATHER[W.weather_code] || ['', ''])[S.lang === 'sv' ? 1 : 0])} · ${esc(S.location.name)}</span></button>` : '';
+  return `<div class="hmain"><div><div class="hsub">${esc(greet)}, ${esc(S.me.name)}</div><h1>${esc(fmt(today(), { weekday: 'long' }))},<br>${esc(fmt(today(), { day: 'numeric', month: 'long' }))}</h1></div>${wx}</div>`;
 }
 
 function viewHeute() {
-  const d0 = today(), date = addDays(d0, S.day);
+  const L = t(), d0 = today(), date = addDays(d0, S.day);
   const evs = eventsOn(date);
-  const rel = S.day === 0 ? t().today : S.day === 1 ? t().tomorrow : fmt(date, { weekday: 'long' });
-  const dots = [...Array(7)].map((_, i) => {
-    const d = addDays(d0, i), has = (eventsOn(d) || []).length > 0;
-    return `<button data-a="day" data-v="${i}" class="${has ? 'has' : ''}" ${S.day === i ? 'aria-current="date"' : ''} aria-label="${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}">${esc(fmt(d, { weekday: 'short' }).replace('.', '').slice(0, 2))}</button>`;
+  const days = [...Array(7)].map((_, i) => {
+    const d = addDays(d0, i), e = eventsOn(d), n = e ? e.length : null;
+    const sub = n === null ? '…' : e.some((x) => x.bday) ? L.birthday : n === 0 ? L.freeShort : `${n} ${n === 1 ? L.eventWord : L.eventsWord}`;
+    const on = S.day === i;
+    return `<button class="dcard ${on ? 'on' : 'glass'} tilt" data-a="day" data-v="${i}" ${on ? 'aria-current="date"' : ''} aria-label="${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span class="dw">${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><span class="dn">${parse(d).getDate()}</span><span class="dc">${esc(sub)}</span></button>`;
   }).join('');
-  const evHtml = evs === null ? `<div class="${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</div>`
-    : evs.length === 0 ? `<div class="empty">${t().noEvents}</div>`
-    : evs.map((e) => `<div class="ev"><div class="bar b-${esc(e.cal)}"></div><div class="time">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || `<span class="small muted">${t().allDay}</span>`}</div><div class="body"><div class="title">${esc(e.title)}</div><div class="tags">${evTags(e)}</div></div></div>`).join('');
-
-  return `<div class="row">
-    <section class="card grow" id="daypanel">
-      <div class="dayhead">
-        <button class="iconbtn" data-a="day" data-v="${S.day - 1}" ${S.day === 0 ? 'disabled' : ''} aria-label="${t().prevDay}">${I.left}</button>
-        <div><div class="label l-day">${esc(rel)}</div><h2>${esc(fmt(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2></div>
-        <button class="iconbtn" data-a="day" data-v="${S.day + 1}" ${S.day === 6 ? 'disabled' : ''} aria-label="${t().nextDay}">${I.right}</button>
+  const evHtml = evs === null ? `<div class="${S.evError ? 'err' : 'muted'}">${S.evError ? L.eventsError : '…'}</div>`
+    : evs.length === 0 ? `<div class="empty">${L.noEvents}</div>` : evs.map(evRow).join('');
+  const head = S.day === 0 ? L.events : fmt(date, { weekday: 'long', day: 'numeric', month: 'long' });
+  return {
+    head: heroHeute(),
+    lift: `<div class="days" role="group" aria-label="${esc(L.week)}">${days}</div>`,
+    body: `<div class="row">
+      <div class="grow col">
+        ${nextCard()}
+        <section class="card tilt" id="daypanel"><div class="chead"><h2>${esc(head)}</h2><button class="link" data-a="tab" data-v="cal">${L.cal}</button></div><div class="events">${evHtml}</div></section>
+        <div class="only-narrow">${mealCard(date)}</div>
+        ${urgentCard()}
       </div>
-      <div class="dots">${dots}</div>
-      <div class="events">${evHtml}</div>
-    </section>
-    <div class="side">${mealCard(date)}${weatherCard(date)}${birthdayCard()}</div>
-  </div>
-  ${urgentCard()}`;
+      <div class="side"><div class="only-wide">${mealCard(date)}</div>${weatherCard(date)}${birthdayCard()}</div>
+    </div>`,
+  };
 }
 
 function mealText(m) {
@@ -228,30 +265,30 @@ function mealText(m) {
   return { main, sides: sides.join(' · '), other: m.other.join(' · ') };
 }
 function mealCard(date) {
-  const m = mealText(mealOn(date)), n = mealText(mealOn(addDays(date, 1)));
-  const title = date === today() ? t().mealToday : `${t().meal} · ${fmt(date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
+  const L = t(), m = mealText(mealOn(date)), n = mealText(mealOn(addDays(date, 1)));
+  const title = date === today() ? L.mealToday : `${L.meal} · ${fmt(date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
   let body;
-  if (S.mealError) body = `<div class="err">${t().mealError}</div>`;
-  else if (!m || !m.main) body = `<div class="muted">${t().noMeal}</div>`;
-  else body = `<div class="big">${esc(m.main)}</div>${m.sides ? `<div>${t().sides}: ${esc(m.sides)}</div>` : ''}${m.other ? `<div class="small muted">${esc(m.other)}</div>` : ''}`;
-  const next = n && n.main ? `<div class="small muted divider">${t().nextMeal}: ${esc(n.main)}${n.sides ? ' · ' + esc(n.sides) : ''}</div>` : '';
-  return `<section class="card"><div class="label l-meal">${I.meal}<span>${esc(title)}</span></div>${body}${next}</section>`;
+  if (S.mealError) body = `<div class="err">${L.mealError}</div>`;
+  else if (!m || !m.main) body = `<div class="muted">${L.noMeal}</div>`;
+  else body = `<div class="big">${esc(m.main)}</div>${m.sides ? `<div class="small muted">${esc(m.sides)}</div>` : ''}${m.other ? `<div class="small muted">${esc(m.other)}</div>` : ''}`;
+  const next = n && n.main ? `<div class="small muted divider">${L.nextMeal}: ${esc(n.main)}${n.sides ? ' · ' + esc(n.sides) : ''}</div>` : '';
+  return `<section class="card tilt"><div class="mealrow"><div class="tile t-meal">${I.meal}</div><div class="mealtext"><div class="label">${esc(title)}</div>${body}</div></div>${next}</section>`;
 }
 
 function weatherCard(date) {
-  const W = S.weather;
-  if (S.weatherError || !W?.daily) return `<section class="card"><div class="label l-weather">${t().weather}</div><div class="${S.weatherError ? 'err' : 'muted'}">${S.weatherError ? t().weatherError : '…'}</div></section>`;
+  const W = S.weather, L = t();
+  if (S.weatherError || !W?.daily) return `<section class="card"><div class="label">${L.weather}</div><div class="${S.weatherError ? 'err' : 'muted'}">${S.weatherError ? L.weatherError : '…'}</div></section>`;
   const i = W.daily.time.indexOf(date);
   if (i < 0) return '';
   const code = W.daily.weather_code[i];
   const hours = ['06', '09', '12', '15', '18'].map((h) => { const k = W.hourly.time.indexOf(`${date}T${h}:00`); return `<div><span class="muted">${h}</span><b>${k >= 0 ? Math.round(W.hourly.temperature_2m[k]) + '°' : '–'}</b></div>`; }).join('');
-  return `<section class="card">
+  return `<section class="card tilt">
     <div class="wtop">
-      <div><div class="label l-weather">${t().weather}</div><div class="small muted">${esc(S.location.name)} · <button class="linkbtn" data-a="place">${t().changePlace}</button></div></div>
+      <div class="wleft"><div class="tile t-weather">${wIcon(code, 24)}</div><div><div class="label">${L.weather}</div><div class="small muted">${esc(S.location.name)} · <button class="linkbtn" data-a="place">${L.changePlace}</button></div></div></div>
       <div><div class="temp">${Math.round(W.daily.temperature_2m_max[i])}° <small>/ ${Math.round(W.daily.temperature_2m_min[i])}°</small></div><div class="small" style="text-align:right">${esc((WEATHER[code] || ['–', '–'])[S.lang === 'sv' ? 1 : 0])}</div></div>
     </div>
     <div class="hours">${hours}</div>
-    <div class="small muted">${t().rain}: ${W.daily.precipitation_probability_max[i] ?? 0} %</div>
+    <div class="small muted">${L.rain}: ${W.daily.precipitation_probability_max[i] ?? 0} %</div>
   </section>`;
 }
 
@@ -272,10 +309,10 @@ function upcomingBirthdays() {
   return out.filter((o) => { const k = o.name + o.date; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.date.localeCompare(b.date));
 }
 function birthdayCard() {
-  const list = upcomingBirthdays();
-  const rows = list.length ? list.map((b) => `<div class="bday">${b.id ? `<button class="linkbtn" style="text-decoration:none;color:inherit;font-size:15px" data-a="bdel" data-v="${b.id}">${esc(b.name)}</button>` : `<span>${esc(b.name)}</span>`}${b.age ? ` <span class="muted">· ${b.age}</span>` : ''}<span style="margin-left:auto;color:var(--text2)">${esc(fmt(b.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</span></div>`).join('')
-    : `<div class="muted small">${t().noBirthdays}</div>`;
-  return `<section class="card"><div class="label l-bday">${I.gift}<span>${t().birthdays}</span></div>${rows}<div><button class="linkbtn" data-a="badd">+ ${t().addBirthday}</button></div></section>`;
+  const list = upcomingBirthdays(), L = t();
+  const rows = list.length ? list.map((b) => `<div class="bday">${b.id ? `<button class="bname" data-a="bdel" data-v="${b.id}">${esc(b.name)}</button>` : `<span class="bname">${esc(b.name)}</span>`}${b.age ? `<span class="muted">· ${b.age}</span>` : ''}<span class="bdate">${esc(fmt(b.date, { weekday: 'short', day: 'numeric', month: 'short' }))}</span></div>`).join('')
+    : `<div class="muted small">${L.noBirthdays}</div>`;
+  return `<section class="card tilt"><div class="wleft"><div class="tile t-bday">${I.gift}</div><div class="label">${L.birthdays}</div></div>${rows}<div><button class="linkbtn" data-a="badd">+ ${L.addBirthday}</button></div></section>`;
 }
 
 // Aufgaben-Darstellung
@@ -316,35 +353,36 @@ function urgentCard() {
     const pct = Math.round((subs.filter((s) => s.done).length / subs.length) * 100);
     return `<div class="progress mini-progress" role="img" aria-label="${pct} %"><div class="track"><div class="fill" style="width:${pct}%"></div></div><span class="small muted">${pct} %</span></div>`;
   };
-  const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body"><div style="font-weight:600">${esc(x.title)}</div>${chips(x, true)}${bar(x)}</div></div>`).join('')
+  const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, true)}${bar(x)}</div></div>`).join('')
     : `<div class="muted">${t().nothingUrgent}</div>`;
-  return `<section class="card"><div class="toolbar"><h2 style="font-size:20px">${t().urgentTitle}</h2><button class="secondary" data-a="tab" data-v="tasks">${t().allTasks}</button></div><div class="urgent-grid">${items}</div></section>`;
+  return `<section class="card tilt"><div class="chead"><h2>${t().urgentTitle}</h2><button class="link" data-a="tab" data-v="tasks">${t().allTasks}</button></div><div class="urgent-list">${items}</div></section>`;
 }
 
 function viewTasks() {
-  const lists = listsFor();
+  const L = t(), lists = listsFor();
   if (S.list !== ALL && !lists.some((l) => l.id === S.list)) S.list = ALL;
   const all = S.list === ALL, cur = lists.find((l) => l.id === S.list);
   const since = Date.now() - 7 * 864e5;
   const inCur = all ? visibleTasks() : S.tasks.filter((x) => inList(x, cur));
   const open = sortTasks(inCur.filter((x) => !x.done));
   const done = inCur.filter((x) => x.done && new Date(x.done_at).getTime() >= since).sort((a, b) => b.done_at.localeCompare(a.done_at));
-  const allBtn = `<button data-a="list" data-v="${ALL}" ${all ? 'aria-current="true"' : ''}><span class="dot dot-all"></span><span>${t().allLists}</span><span class="n">${visibleTasks().filter((x) => !x.done).length}</span></button>`;
-  const side = allBtn + lists.map((l) => `<button data-a="list" data-v="${l.id}" ${S.list === l.id ? 'aria-current="true"' : ''}><span class="dot" style="background:${listColor(l)}"></span><span>${esc(listLabel(l))}</span><span class="n">${S.tasks.filter((x) => !x.done && inList(x, l)).length}</span></button>`).join('');
-  const cards = open.length ? open.map((x) => taskCard(x, all)).join('') : `<div class="empty">${t().emptyList}</div>`;
-  const doneHtml = done.length ? `<div class="donehead">${t().done}</div>${done.map((x) => `<div class="doneitem">${checkBtn(x)}<span>${esc(x.title)}</span>${all ? catTag(x) : ''}</div>`).join('')}` : '';
-  return `<div class="row">
-    <aside class="card lists">${side}<div class="small muted" style="padding:10px 8px 2px">${t().privacy}</div></aside>
-    <section class="grow" style="display:flex;flex-direction:column;gap:12px">
-      <div class="toolbar"><h2 style="font-size:24px">${esc(all ? t().allLists : listLabel(cur))}</h2>
-        <div class="tools"><span class="small muted">${t().sortBy}</span>
-          <div class="seg" role="group" aria-label="${t().sortBy}"><button data-a="sort" data-v="urg" aria-pressed="${S.sort === 'urg'}">${t().urgency}</button><button data-a="sort" data-v="dur" aria-pressed="${S.sort === 'dur'}">${t().duration}</button></div>
-          <button class="primary" data-a="newtask">${I.plus}${t().newTask}</button>
-        </div>
+  const chip = (id, label, color, n) => `<button class="fchip ${S.list === id ? 'on' : 'glass'}" data-a="list" data-v="${id}" ${S.list === id ? 'aria-current="true"' : ''}>${color ? `<span class="dot" style="background:${color}"></span>` : '<span class="dot dot-all"></span>'}<span>${esc(label)}</span><span class="n">${n}</span></button>`;
+  const chipsRow = chip(ALL, L.allLists, null, visibleTasks().filter((x) => !x.done).length)
+    + lists.map((l) => chip(l.id, listLabel(l), listColor(l), S.tasks.filter((x) => !x.done && inList(x, l)).length)).join('');
+  const cards = open.length ? open.map((x) => taskCard(x, all)).join('') : `<div class="empty">${L.emptyList}</div>`;
+  const doneHtml = done.length ? `<div class="donehead">${L.done}</div>${done.map((x) => `<div class="doneitem">${checkBtn(x)}<span>${esc(x.title)}</span>${all ? catTag(x) : ''}</div>`).join('')}` : '';
+  return {
+    head: `<div class="hmain"><div><div class="hsub">${open.length} ${esc(L.openWord)}</div><h1>${esc(all ? L.tasks : listLabel(cur))}</h1></div></div>`,
+    lift: `<div class="fchips" role="group" aria-label="${esc(L.lists)}">${chipsRow}</div>`,
+    body: `<section class="taskcol">
+      <div class="toolbar"><div class="tools"><span class="small muted">${L.sortBy}</span>
+        <div class="seg glass" role="group" aria-label="${L.sortBy}"><button data-a="sort" data-v="urg" aria-pressed="${S.sort === 'urg'}">${L.urgency}</button><button data-a="sort" data-v="dur" aria-pressed="${S.sort === 'dur'}">${L.duration}</button></div></div>
+        <button class="primary" data-a="newtask">${I.plus}${L.newTask}</button>
       </div>
       ${cards}${doneHtml}
-    </section>
-  </div>`;
+      <div class="small muted privacy">${L.privacy}</div>
+    </section>`,
+  };
 }
 
 function taskCard(x, withCat = false) {
@@ -354,7 +392,7 @@ function taskCard(x, withCat = false) {
   const subHtml = subs.length ? `<div class="subs"><div class="progress"><div class="track"><div class="fill" style="width:${pct}%"></div></div><b class="small">${pct} %</b></div>
     ${subs.map((s) => `<button class="sub ${s.done ? 'on' : ''}" data-a="subtoggle" data-v="${s.id}" aria-pressed="${s.done}"><i>${s.done ? I.check(14) : ''}</i><span>${esc(s.title)}</span></button>`).join('')}</div>` : '';
   const cat = withCat ? listsFor().find((k) => k.id === taskListId(x)) : null;
-  return `<article class="card task ${withCat ? 'withcat' : ''}" ${withCat ? `style="--c:${listColor(cat || x)}"` : ''}><div class="head">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, false, withCat)}</div>
+  return `<article class="card task tilt" ${withCat ? `style="--c:${listColor(cat || x)}"` : ''}><div class="head">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, false, withCat)}</div>
     ${canEdit ? `<div class="acts"><button class="iconbtn ghost" data-a="move" data-v="${x.id}" aria-label="${t().move}">${I.move}</button><button class="iconbtn ghost" data-a="edittask" data-v="${x.id}" aria-label="${t().edit}">${I.edit}</button></div>` : ''}</div>${subHtml}</article>`;
 }
 
@@ -374,7 +412,7 @@ function monthGrid() {
 }
 function viewCal() {
   const month = S.calView === 'month';
-  const seg = `<div class="seg" role="group" aria-label="${t().view}"><button data-a="calview" data-v="week" aria-pressed="${!month}">${t().week}</button><button data-a="calview" data-v="month" aria-pressed="${month}">${t().month}</button></div>`;
+  const seg = `<div class="seg glass" role="group" aria-label="${t().view}"><button data-a="calview" data-v="week" aria-pressed="${!month}">${t().week}</button><button data-a="calview" data-v="month" aria-pressed="${month}">${t().month}</button></div>`;
   let title, body, unit;
   if (month) {
     const { first, start, end } = monthGrid(), mo = first.slice(0, 7);
@@ -384,7 +422,7 @@ function viewCal() {
     const cells = [];
     for (let d = start; d <= end; d = addDays(d, 1)) {
       const evs = eventsOn(d), n = evs?.length || 0;
-      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me"><span class="d b-${esc(e.cal)}"></span><span class="mt">${e.bday ? '🎂 ' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
+      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me"><span class="d b-${esc(e.cal)}"></span><span class="mt">${e.bday ? '' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
         + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
       const dots = evs === null ? '' : `<div class="mdots">${evs.slice(0, 4).map((e) => `<span class="d b-${esc(e.cal)}"></span>`).join('')}</div>`;
       const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${n ? n + ' ' + t().eventsWord : t().free}`;
@@ -395,26 +433,22 @@ function viewCal() {
   } else {
     const start = addDays(mondayOf(today()), S.weekOffset * 7);
     const days = [...Array(7)].map((_, i) => addDays(start, i));
-    body = days.map((d) => `<div class="card wday"><div class="wlabel ${d === today() ? 'today' : ''}">${esc(fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }))}</div><div class="wevents">${evList(eventsOn(d))}</div></div>`).join('');
+    body = `<div class="card wlist">${days.map((d) => `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''}"><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${evList(eventsOn(d))}</div></div>`).join('')}</div>`;
     const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
     title = `${t().week} ${kw}`;
     unit = 'week';
   }
-  return `<div class="row">
-    <section class="grow week" style="display:flex;flex-direction:column;gap:10px">
-      <div class="toolbar caltb"><div class="ttl"><h2 style="font-size:24px">${esc(title)}</h2>
-        <button class="iconbtn addev" data-a="evnew" data-v="${today()}" aria-label="${t().addEvent}">${I.plus}</button></div>
-        <div class="tools">${seg}<div class="nav">
-        <button class="iconbtn" data-a="calnav" data-v="-1" aria-label="${month ? t().prevMonth : t().prevWeek}">${I.left}</button>
-        <button class="secondary" data-a="calnav" data-v="0">${t().today}</button>
-        <button class="iconbtn" data-a="calnav" data-v="1" aria-label="${month ? t().nextMonth : t().nextWeek}">${I.right}</button></div></div></div>
-      ${body}
-    </section>
-    <section class="card side evside" style="gap:14px">
-      <h2 style="font-size:20px">${t().addEvent}</h2>
-      ${eventForm()}
-    </section>
-  </div>`;
+  return {
+    head: `<div class="hmain cal"><div><div class="hsub">${esc(t().cal)}</div><h1>${esc(title)}</h1></div>
+      <div class="nav"><button class="iconbtn glass" data-a="calnav" data-v="-1" aria-label="${month ? t().prevMonth : t().prevWeek}">${I.left}</button>
+      <button class="iconbtn glass" data-a="calnav" data-v="1" aria-label="${month ? t().nextMonth : t().nextWeek}">${I.right}</button></div></div>
+      <div class="hctl">${seg}<button class="secondary glass" data-a="calnav" data-v="0">${t().today}</button></div>`,
+    lift: `<div class="row">
+      <section class="grow week col">${body}</section>
+      <section class="card side evside"><h2>${t().addEvent}</h2>${eventForm()}</section>
+    </div>`,
+    body: '',
+  };
 }
 function eventForm(date = today(), inDialog = false) {
   const L = t();
@@ -435,14 +469,15 @@ function render() {
   document.documentElement.lang = S.lang;
   if (!configured) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().notConfigured}</p></div></div>`; return; }
   if (!S.session) {
-    $app.innerHTML = `<div class="login"><div class="card"><div class="logo" style="width:64px;height:64px">${I.home}</div><div class="brand-name">Alden<span>IOs</span></div><p class="muted">${t().loginHint}</p><button class="primary" data-a="login" style="width:100%">${t().login}</button>
+    $app.innerHTML = `<div class="login"><div class="card"><div class="logo">${I.home}</div><div class="brand-name">Alden<span>IOs</span></div><p class="muted">${t().loginHint}</p><button class="primary" data-a="login" style="width:100%">${t().login}</button>
       <div class="seg" role="group" aria-label="Sprache / Språk"><button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button></div></div></div>`;
     return;
   }
   if (!S.me) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().noAccess}</p><button class="secondary" data-a="logout">${t().logout}</button></div></div>`; return; }
-  const view = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : viewHeute();
+  const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : viewHeute();
   const y = window.scrollY;
-  $app.innerHTML = `<div class="wrap">${header()}${view}</div>`;
+  $app.innerHTML = `<header class="hero"><div class="hin">${topbar()}${v.head}</div></header>
+    <main class="wrap"><div class="lift">${v.lift}</div>${v.body}</main>${dock()}`;
   window.scrollTo(0, y);
 }
 
@@ -452,7 +487,8 @@ const A = {
   logout: async () => { await sb.auth.signOut(); location.reload(); },
   account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
-  tab: async (v) => { S.tab = v; sessionStorage.setItem('tab', v); render(); if (v === 'cal') { await loadCal(); render(); } },
+  tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } },
+  add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
   day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
   calnav: async (v) => {
     const k = S.calView === 'month' ? 'monthOffset' : 'weekOffset';
@@ -674,6 +710,7 @@ document.addEventListener('touchend', (e) => {
   const dx = e.changedTouches[0].clientX - touchX; touchX = null;
   if (Math.abs(dx) > 60) A.day(S.day + (dx < 0 ? 1 : -1));
 }, { passive: true });
+setInterval(() => { if (S.me && S.tab === 'heute' && !$dlg.open && !document.hidden && document.activeElement === document.body) render(); }, 60e3);
 // Beim Zurückkehren zur App auffrischen
 let lastLoad = Date.now();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && Date.now() - lastLoad > 5 * 60e3) { lastLoad = Date.now(); S.evRanges = []; loadAll(); } });
