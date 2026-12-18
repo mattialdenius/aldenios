@@ -6,17 +6,35 @@ import { weatherText } from './weather-codes.mjs';
 const env = process.env;
 const TZ = 'Europe/Berlin';
 
-// Nur um 6:00 Berliner Zeit senden (zwei Zeitpläne decken Sommer- und Winterzeit ab).
-function shouldRun() {
-  if (env.FORCE === 'true') return true;
-  const sched = env.SCHEDULE || '';
-  const m = sched.match(/^\S+\s+(\d+)\s/);
-  if (!m) return false;
-  const hourUtc = Number(m[1]);
+// Versandzeiten (Berliner Zeit):
+//   Mo–Fr: Matti 6:00, Malin 6:30
+//   Sa–So: beide 8:00
+// Die Zeitpläne im Workflow decken Sommer- und Winterzeit ab; das Skript prüft,
+// welcher Zeitpunkt in Berlin gemeint ist, und wählt die passenden Personen aus.
+const SLOTS = {
+  weekday: { '06:00': ['matti'], '06:30': ['malin'] },
+  weekend: { '08:00': ['matti', 'malin'] },
+};
+
+function berlinOffsetHours(now = new Date()) {
+  const berlin = new Date(now.toLocaleString('en-US', { timeZone: TZ }));
+  const utc = new Date(now.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return Math.round((berlin - utc) / 3600000);
+}
+
+// Liefert die Schlüssel der Personen, die jetzt ihr Briefing bekommen.
+function recipients() {
+  if (env.FORCE === 'true') return ['matti', 'malin'];
+  const m = (env.SCHEDULE || '').match(/^(\d+)\s+(\S+)\s/);
+  if (!m) return [];
+  const minute = Number(m[1]);
   const now = new Date();
-  const berlinNoon = new Date(now.toLocaleString('en-US', { timeZone: TZ }));
-  const offset = Math.round((berlinNoon - new Date(now.toLocaleString('en-US', { timeZone: 'UTC' }))) / 3600000);
-  return hourUtc === 6 - offset;
+  const offset = berlinOffsetHours(now);
+  const hourUtc = Number(m[2]);
+  const local = `${String(hourUtc + offset).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  const wd = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' }).format(now);
+  const kind = wd === 'Sat' || wd === 'Sun' ? 'weekend' : 'weekday';
+  return SLOTS[kind][local] ?? [];
 }
 
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
@@ -127,7 +145,8 @@ async function send(phone, apikey, text) {
 }
 
 async function main() {
-  if (!shouldRun()) { console.log('Nicht 6 Uhr in Berlin – übersprungen.'); return; }
+  const who = recipients();
+  if (!who.length) { console.log('Kein Briefing-Zeitpunkt für diesen Lauf – übersprungen.'); return; }
   const token = env.GOOGLE_SERVICE_ACCOUNT ? await googleToken() : null;
   const fam = token ? (await events(token, env.CAL_FAMILIE)).map((e) => ({ ...e, fam: true })) : [];
   const loc = await location();
@@ -135,7 +154,7 @@ async function main() {
   const people = [
     { key: 'matti', name: 'Matti', lang: 'de', cal: env.CAL_MATTI, phone: env.MATTI_PHONE, apikey: env.MATTI_CALLMEBOT_KEY },
     { key: 'malin', name: 'Malin', lang: 'sv', cal: env.CAL_MALIN, phone: env.MALIN_PHONE, apikey: env.MALIN_CALLMEBOT_KEY },
-  ];
+  ].filter((p) => who.includes(p.key));
   let failed = 0;
   for (const p of people) {
     if (env.DRY_RUN === '1') {
