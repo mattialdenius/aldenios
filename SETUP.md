@@ -31,7 +31,7 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
 
 ## 3. Supabase: Datenbank und Anmeldung
 
-1. In Supabase → **SQL Editor** den Inhalt von [`supabase/schema.sql`](supabase/schema.sql) einfügen.
+1. In Supabase → **SQL Editor** den Inhalt von [`supabase/schema.sql`](supabase/schema.sql) einfügen, danach genauso [`supabase/meals.sql`](supabase/meals.sql) (Rezepte, Essensplan, Einkauf, Wünsche).
    Vorher `MATTI_GOOGLE_EMAIL` und `MALIN_GOOGLE_EMAIL` durch eure echten Google-Adressen ersetzen. Dann **Run**.
    *(Erledigt von Claude am 17.12.2026.)*
 2. **Authentication** → **Sign In / Providers** → **Google** einschalten, Client-ID und Clientschlüssel aus Schritt 2.5 eintragen.
@@ -102,6 +102,9 @@ Auf Windows in Chrome oder Edge das Installieren-Symbol in der Adressleiste ankl
 ---
 
 ### Gut zu wissen
+
+- **Essen:** Rezepte, Essensplan, Einkaufsliste und Wünsche liegen in Supabase, Rezeptbilder im privaten Speicher `recipe-images`.
+  Bis zum Umstieg holt der Workflow **Essensdaten aus Base44 abgleichen** stündlich alles aus der alten Base44-App (Reiter **Actions** → **Run workflow** für sofort).
 
 - **Wer sieht was:** Dienstliche Aufgaben sieht nur die eigene Person. Aufgaben mit „privat + dienstlich“ sind für beide sichtbar.
   Termine sind für beide sichtbar, auch dienstlich markierte.

@@ -35,7 +35,6 @@ jobs:
           CAL_FAMILIE: ${{ secrets.CAL_FAMILIE }}
           CAL_MATTI: ${{ secrets.CAL_MATTI }}
           CAL_MALIN: ${{ secrets.CAL_MALIN }}
-          B44_TOKEN: ${{ secrets.B44_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           MATTI_PHONE: ${{ secrets.MATTI_PHONE }}
