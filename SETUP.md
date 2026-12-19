@@ -82,7 +82,7 @@ Dann im Repository → **Settings** → **Secrets and variables** → **Actions*
 | `MALIN_CALLMEBOT_KEY` | Malins API-Key |
 
 **Testen:** Reiter **Actions** → **Morgenbriefing** → **Run workflow**. Dann kommt die Nachricht sofort.
-Danach läuft es automatisch: Mo–Fr Matti um 6:00 und Malin um 6:30, Sa–So beide um 8:00 Uhr (GitHub startet manchmal ein paar Minuten später).
+Danach läuft es automatisch: Mo–Fr Matti um 6:00 und Malin um 6:30, Sa–So beide um 8:00 Uhr (GitHub startet geplante Läufe oft verspätet; deshalb gibt es Ersatzläufe, und jedes Briefing kommt höchstens einmal am Tag und höchstens 3 Stunden zu spät).
 
 ## 6. TimeTree nach Google Kalender umziehen
 
