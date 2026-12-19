@@ -17,6 +17,7 @@ create table if not exists public.recipes (
   ingredients  jsonb not null default '[]',            -- [{"name":"Mehl","amount":"200","unit":"g"}]
   instructions text,
   source_url   text,
+  edited_by    text,                                   -- in AldenIOs bearbeitet (dann überschreibt der Base44-Abgleich nichts mehr)
   b44_id       text unique,                            -- Herkunft aus der alten Base44-App
   b44_image    text,                                   -- ursprüngliche Bildadresse (damit Bilder nur einmal kopiert werden)
   created_by   text,
@@ -94,7 +95,7 @@ create trigger meal_days_touch before update on public.meal_days for each row ex
 
 -- Privater Bildspeicher: nur Haushaltsmitglieder können Bilder sehen und hochladen
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('recipe-images', 'recipe-images', false, 5242880, array['image/jpeg', 'image/png', 'image/webp'])
+values ('recipe-images', 'recipe-images', false, 15728640, array['image/jpeg', 'image/png', 'image/webp'])
 on conflict (id) do update set public = false;
 
 drop policy if exists recipe_images_read on storage.objects;
@@ -117,3 +118,7 @@ do $$ begin
   begin alter publication supabase_realtime add table public.meal_dishes; exception when others then null; end;
   begin alter publication supabase_realtime add table public.wishes; exception when others then null; end;
 end $$;
+
+-- Nachträge für bestehende Installationen
+alter table public.recipes add column if not exists edited_by text;
+update storage.buckets set file_size_limit = 15728640 where id = 'recipe-images';

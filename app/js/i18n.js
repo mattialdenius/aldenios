@@ -2,7 +2,7 @@
 export const T = {
   de: {
     locale: 'de-DE',
-    heute: 'Heute', taskWord: 'Aufgabe', tasks: 'Aufgaben', cal: 'Kalender',
+    heute: 'Heute', taskWord: 'Aufgabe', tasks: 'Aufgaben', cal: 'Kalender', food: 'Essen',
     prevDay: 'Vorheriger Tag', nextDay: 'Nächster Tag', today: 'Heute', tomorrow: 'Morgen',
     work: 'dienstlich', family: 'Familie', allDay: 'ganztägig',
     noEvents: 'Keine Termine an diesem Tag', eventsError: 'Termine konnten nicht geladen werden.',
@@ -37,7 +37,7 @@ export const T = {
   },
   sv: {
     locale: 'sv-SE',
-    heute: 'Idag', taskWord: 'Uppgift', tasks: 'Uppgifter', cal: 'Kalender',
+    heute: 'Idag', taskWord: 'Uppgift', tasks: 'Uppgifter', cal: 'Kalender', food: 'Mat',
     prevDay: 'Föregående dag', nextDay: 'Nästa dag', today: 'Idag', tomorrow: 'I morgon',
     work: 'jobb', family: 'Familj', allDay: 'heldag',
     noEvents: 'Inga händelser den här dagen', eventsError: 'Händelserna kunde inte laddas.',
