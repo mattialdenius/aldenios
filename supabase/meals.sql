@@ -32,6 +32,7 @@ create table if not exists public.meal_days (
   date       date primary key,
   notes      text,
   b44_id     text unique,
+  edited_by  text,                                     -- in AldenIOs geplant (dann überschreibt der Base44-Abgleich den Tag nicht mehr)
   updated_at timestamptz not null default now()
 );
 
@@ -121,4 +122,5 @@ end $$;
 
 -- Nachträge für bestehende Installationen
 alter table public.recipes add column if not exists edited_by text;
+alter table public.meal_days add column if not exists edited_by text;
 update storage.buckets set file_size_limit = 15728640 where id = 'recipe-images';

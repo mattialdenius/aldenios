@@ -56,6 +56,7 @@ const I = {
   tabFood: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M8 8c0-1.2 1-1.2 1-2.4M12 8c0-1.2 1-1.2 1-2.4M16 8c0-1.2 1-1.2 1-2.4"/></svg>',
   mealBig: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 7c0-1 1-1 1-2M13 7c0-1 1-1 1-2"/></svg>',
   link: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  mealSmall: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 7c0-1 1-1 1-2M13 7c0-1 1-1 1-2"/></svg>',
   tabCal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   plusBig: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
@@ -185,17 +186,19 @@ async function imageUrls(paths) {
 }
 const imgUrl = (path) => (path ? imgUrls.get(path) ?? null : null);
 
-async function loadMeals() {
+// Essensplan für einen Zeitraum laden (Standard: gestern bis in drei Wochen) und in S.meals einsortieren
+async function loadMeals(from = addDays(today(), -1), to = addDays(today(), 21)) {
   const { data, error } = await sb.from('meal_days')
-    .select('date,notes,meal_dishes(position,label,recipe:recipes(id,name,type,image_path))')
-    .gte('date', addDays(today(), -1)).lte('date', addDays(today(), 21));
+    .select('date,notes,meal_dishes(position,label,recipe_id,recipe:recipes(id,name,type,image_path))')
+    .gte('date', from).lte('date', to);
   if (error) { console.error(error); S.mealError = true; return; }
   S.mealError = false;
-  S.meals = data.map((d) => {
-    const out = { date: d.date, main: [], sides: [], other: [], notes: d.notes || '', image: null };
+  const fresh = data.map((d) => {
+    const out = { date: d.date, main: [], sides: [], other: [], notes: d.notes || '', image: null, dishes: [] };
     for (const x of [...d.meal_dishes].sort((a, b) => a.position - b.position)) {
       const r = x.recipe, name = r?.name ?? x.label;
       if (!name) continue;
+      out.dishes.push({ recipe_id: r ? x.recipe_id : null, label: r ? null : x.label, name, type: r?.type ?? null });
       if (r?.type === 'Beilage') out.sides.push(name);
       else if (!r || r.type === 'Hauptspeise') { out.main.push(name); }
       else out.other.push(name);
@@ -203,7 +206,8 @@ async function loadMeals() {
     }
     return out;
   });
-  await imageUrls(S.meals.map((m) => m.image));
+  S.meals = [...S.meals.filter((m) => m.date < from || m.date > to), ...fresh];
+  await imageUrls(fresh.map((m) => m.image));
 }
 const mealOn = (date) => S.meals.find((m) => m.date === date);
 
@@ -312,10 +316,10 @@ function mealCard(date) {
   const title = date === today() ? L.mealToday : `${L.meal} · ${fmt(date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
   let body;
   if (S.mealError) body = `<div class="err">${L.mealError}</div>`;
-  else if (!m || !m.main) body = `<div class="muted">${L.noMeal}</div>`;
+  else if (!m || !m.main) body = `<div class="muted">${L.noMeal}</div><div class="small plan-hint">${esc(L.planMeal)} ›</div>`;
   else body = `<div class="big">${esc(m.main)}</div>${m.sides ? `<div class="small muted">${esc(m.sides)}</div>` : ''}${m.other ? `<div class="small muted">${esc(m.other)}</div>` : ''}`;
   const next = n && n.main ? `<div class="small muted divider">${L.nextMeal}: ${esc(n.main)}${n.sides ? ' · ' + esc(n.sides) : ''}</div>` : '';
-  return `<section class="card tilt"><div class="mealrow">${m?.image ? `<img class="mealimg" src="${esc(m.image)}" alt="" loading="lazy">` : `<div class="tile t-meal">${I.meal}</div>`}<div class="mealtext"><div class="label">${esc(title)}</div>${body}</div></div>${next}</section>`;
+  return `<section class="card tilt mealcard" data-a="mealday" data-v="${date}" role="button" tabindex="0" aria-label="${esc(L.planMeal)}: ${esc(title)}"><div class="mealrow">${m?.image ? `<img class="mealimg" src="${esc(m.image)}" alt="" loading="lazy">` : `<div class="tile t-meal">${I.meal}</div>`}<div class="mealtext"><div class="label">${esc(title)}</div>${body}</div></div>${next}</section>`;
 }
 
 function weatherCard(date) {
@@ -443,6 +447,12 @@ function evLine(e) {
   if (e.task) return `<div class="we"><span class="d d-task" style="--c:${e.color}"></span><span class="tm small">${esc(t().taskWord)}</span><span class="wtask"><span>${esc(e.title)}</span><span class="tag cat" style="--c:${e.color}">${esc(e.catLabel)}</span></span></div>`;
   return `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
 }
+// Essenszeile im Kalender: Bild (oder Symbol) + Gericht, ein Tipp öffnet „Was gibt es?“
+function mealLine(d) {
+  const m = mealText(mealOn(d));
+  if (m?.main) return `<button class="wmeal" data-a="mealday" data-v="${d}">${m.image ? `<img src="${esc(m.image)}" alt="" loading="lazy">` : `<span class="wmi">${I.mealSmall}</span>`}<span class="wmt"><b>${esc(m.main)}</b>${m.sides ? ` <span class="muted">· ${esc(m.sides)}</span>` : ''}</span></button>`;
+  return `<button class="wmeal empty-meal" data-a="mealday" data-v="${d}"><span class="wmi">${I.mealSmall}</span><span class="wmt muted">${esc(t().planMeal)}</span></button>`;
+}
 function evList(evs) {
   return evs === null ? `<span class="small ${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</span>`
     : evs.length ? evs.map(evLine).join('') : `<span class="small muted">${t().free}</span>`;
@@ -468,16 +478,17 @@ function viewCal() {
       const evs = calEntriesOn(d), n = evs?.length || 0;
       const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me ${e.task ? 'me-task' : ''}">${evDot(e)}<span class="mt">${e.bday || e.task ? '' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
         + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
-      const dots = evs === null ? '' : `<div class="mdots">${evs.slice(0, 4).map(evDot).join('')}</div>`;
+      const meal = mealOn(d), mealName = meal ? mealText(meal)?.main : '';
+      const dots = `<div class="mdots">${mealName ? '<span class="d d-meal"></span>' : ''}${(evs ?? []).slice(0, 4).map(evDot).join('')}</div>`;
       const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${n ? n + ' ' + t().eventsWord : t().free}`;
-      cells.push(`<button class="mday ${d.slice(0, 7) !== mo ? 'other' : ''} ${d === today() ? 'today' : ''}" data-a="calday" data-v="${d}" aria-label="${esc(label)}"><span class="mnum">${parse(d).getDate()}</span><div class="mevs">${items}</div>${dots}</button>`);
+      cells.push(`<button class="mday ${d.slice(0, 7) !== mo ? 'other' : ''} ${d === today() ? 'today' : ''}" data-a="calday" data-v="${d}" aria-label="${esc(label)}"><span class="mnum">${parse(d).getDate()}</span><div class="mevs">${mealName ? `<div class="me me-meal">${I.mealSmall}<span class="mt">${esc(mealName)}</span></div>` : ''}${items}</div>${dots}</button>`);
     }
     const err = S.evError ? `<div class="small err">${t().eventsError}</div>` : '';
     body = `${err}<div class="card month"><div class="mgrid">${heads}${cells.join('')}</div></div>`;
   } else {
     const start = addDays(mondayOf(today()), S.weekOffset * 7);
     const days = [...Array(7)].map((_, i) => addDays(start, i));
-    body = `<div class="card wlist">${days.map((d) => `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''}"><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${evList(calEntriesOn(d))}</div></div>`).join('')}</div>`;
+    body = `<div class="card wlist">${days.map((d) => `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''}"><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${mealLine(d)}${evList(calEntriesOn(d))}</div></div>`).join('')}</div>`;
     const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
     title = `${t().week} ${kw}`;
     unit = 'week';
@@ -545,7 +556,7 @@ const A = {
     else { const f = monthStart(), ws = S.monthOffset === 0 ? mondayOf(today()) : mondayOf(f); S.weekOffset = Math.round((parse(ws) - parse(mondayOf(today()))) / (7 * 864e5)); }
     S.calView = v; localStorage.setItem('calView', v); render(); await loadCal(); render();
   },
-  calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${evList(calEntriesOn(d))}</div></div>
+  calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${mealLine(d)}${evList(calEntriesOn(d))}</div></div>
     <div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="primary" data-a="caladd" data-v="${d}">${t().addEvent}</button></div>`),
   // Schmaler Bildschirm: Formular als Fenster; breit: Formular in der Seitenspalte
   caladd: (d) => {
@@ -579,15 +590,15 @@ const A = {
 let pendingDelete = null;
 // Formulare, die andere Module (z. B. food.js) anmelden: data-form="<name>" → Funktion(form)
 const FORMS = {};
-const food = setupFood({ S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, imageUrls, imgUrl, fnFetch, $dlg });
+const food = setupFood({ S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, $dlg });
 
 function confirmStep(id) {
   if (pendingDelete === id) { pendingDelete = null; return true; }
   pendingDelete = id; const b = $dlg.querySelector('[data-a="deltask"]'); if (b) b.textContent = t().deleteConfirm; return false;
 }
 async function loadCal() {
-  if (S.calView === 'month') { const { start, end } = monthGrid(); return loadEvents(start, end); }
-  const s = addDays(mondayOf(today()), S.weekOffset * 7); await loadEvents(s, addDays(s, 6));
+  if (S.calView === 'month') { const { start, end } = monthGrid(); return Promise.all([loadEvents(start, end), loadMeals(start, end)]); }
+  const s = addDays(mondayOf(today()), S.weekOffset * 7); await Promise.all([loadEvents(s, addDays(s, 6)), loadMeals(s, addDays(s, 6))]);
 }
 
 async function toggleTask(id) {
@@ -751,6 +762,10 @@ document.addEventListener('submit', async (ev) => {
     render();
   } catch (e) { fail(e); } finally { if (btn) btn.disabled = false; }
 });
+// Karten mit role="button" (z. B. „Essen heute“) auch per Tastatur öffnen
+document.addEventListener('keydown', (ev) => {
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('[role=button][data-a]')) { ev.preventDefault(); ev.target.click(); }
+});
 // Wischen im Tagesbereich
 let touchX = null;
 document.addEventListener('touchstart', (e) => { touchX = e.target.closest('#daypanel') ? e.touches[0].clientX : null; }, { passive: true });
@@ -795,6 +810,11 @@ async function start(session) {
   const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { await loadTasks(); render(); }, 400); };
   sb.channel('aldenios').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, refresh)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'subtasks' }, refresh).subscribe();
+  // Essensplan live abgleichen (z. B. wenn der/die andere gerade plant)
+  let mtimer;
+  const mealRefresh = () => { clearTimeout(mtimer); mtimer = setTimeout(async () => { await (S.tab === 'cal' ? loadCal() : loadMeals()); if (!$dlg.open) render(); }, 600); };
+  sb.channel('aldenios-meals').on('postgres_changes', { event: '*', schema: 'public', table: 'meal_days' }, mealRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_dishes' }, mealRefresh).subscribe();
 }
 
 if (!configured) render();

@@ -16,6 +16,9 @@ const FT = {
     saved: 'Gespeichert', deleted: 'Gelöscht', imageError: 'Bild konnte nicht hochgeladen werden.', less: 'Weniger', more: 'Mehr',
     importTitle: 'Rezept aus dem Internet', importBtn: 'Rezept per Link übernehmen', importHint: 'Link zur Rezeptseite einfügen, z. B. von Chefkoch, ICA oder Köket.', importUrl: 'Link', importGo: 'Übernehmen',
     importing: 'Rezept wird gelesen …', importPartial: 'Auf dieser Seite steht kein vollständiges Rezept. Name und Bild sind übernommen, den Rest bitte ergänzen.', importCheck: 'Bitte kurz prüfen und speichern.', importError: 'Diese Seite konnte nicht gelesen werden.',
+    planTitle: 'Was gibt es?', planSearch: 'Rezept suchen oder eigenes Gericht eintippen', planNone: 'Noch nichts ausgewählt.', planOwn: (q) => `„${q}“ ohne Rezept eintragen`,
+    planSuggest: 'Oft gekocht', planNotes: 'Notiz (z. B. Reste, Essen gehen)', planClear: 'Leeren', planRemove: 'Entfernen', planSaved: 'Essen eingetragen',
+    planDay: 'An Tag planen', planWhich: 'An welchem Tag?', planNext: 'Weiter', today: 'Heute', tomorrow: 'Morgen', noRecipe: 'ohne Rezept',
     types: { Hauptspeise: 'Hauptspeise', Beilage: 'Beilage', Dessert: 'Dessert', Fika: 'Fika', Drink: 'Drink' },
   },
   sv: {
@@ -31,6 +34,9 @@ const FT = {
     saved: 'Sparat', deleted: 'Borttaget', imageError: 'Bilden kunde inte laddas upp.', less: 'Färre', more: 'Fler',
     importTitle: 'Recept från nätet', importBtn: 'Hämta recept via länk', importHint: 'Klistra in länken till receptsidan, t.ex. från ICA, Köket eller Arla.', importUrl: 'Länk', importGo: 'Hämta',
     importing: 'Receptet läses in …', importPartial: 'Sidan innehåller inget fullständigt recept. Namn och bild är hämtade, fyll i resten.', importCheck: 'Kontrollera snabbt och spara.', importError: 'Sidan kunde inte läsas.',
+    planTitle: 'Vad blir det?', planSearch: 'Sök recept eller skriv en egen rätt', planNone: 'Inget valt än.', planOwn: (q) => `Lägg till ”${q}” utan recept`,
+    planSuggest: 'Lagas ofta', planNotes: 'Anteckning (t.ex. rester, äta ute)', planClear: 'Töm', planRemove: 'Ta bort', planSaved: 'Maten är inlagd',
+    planDay: 'Planera en dag', planWhich: 'Vilken dag?', planNext: 'Vidare', today: 'Idag', tomorrow: 'Imorgon', noRecipe: 'utan recept',
     types: { Hauptspeise: 'Huvudrätt', Beilage: 'Tillbehör', Dessert: 'Efterrätt', Fika: 'Fika', Drink: 'Dryck' },
   },
 };
@@ -95,7 +101,7 @@ async function shrinkImage(file, max = 1600) {
 }
 
 export function setupFood(ctx) {
-  const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, imageUrls, imgUrl, fnFetch, $dlg } = ctx;
+  const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, $dlg } = ctx;
   const L = () => FT[S.lang] ?? FT.de;
   const typeLabel = (k) => L().types[k] ?? k;
   S.food = { recipes: [], cooked: new Map(), loaded: false, error: false, q: '', type: 'all', sort: localStorage.getItem('rsort') || 'name', serv: null };
@@ -193,7 +199,7 @@ export function setupFood(ctx) {
         ${ings}</div>
       ${r.instructions ? `<div class="rsec"><h3>${esc(l.instructions)}</h3><div class="instr">${esc(r.instructions)}</div></div>` : ''}
       ${src}
-      <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${esc(l.close)}</button><button type="button" class="primary" data-a="redit" data-v="${id}">${ctx.I.edit}${esc(l.edit)}</button></div>
+      <div class="btnrow"><button type="button" class="secondary" data-a="redit" data-v="${id}">${ctx.I.edit}${esc(l.edit)}</button><button type="button" class="primary" data-a="rplan" data-v="${id}">${ctx.I.tabCal}${esc(l.planDay)}</button></div>
     </div>`);
   }
 
@@ -290,6 +296,69 @@ export function setupFood(ctx) {
   }
   FORMS.rimport = (form) => runImport(String(new FormData(form).get('url')).trim());
 
+  // ---------- Essen planen („Was gibt es?“) ----------
+  let plan = null; // { date, dishes: [{ recipe_id, label, name, type }], q }
+  async function mealDialog(date, addId) {
+    if (!F.loaded) await loadFood();
+    await loadMeals(date, date);
+    const m = mealOn(date);
+    plan = { date, dishes: (m?.dishes ?? []).map((x) => ({ ...x })), q: '', had: !!(m && (m.dishes.length || m.notes)) };
+    const l = L();
+    openDialog(`<h2>${esc(l.planTitle)}</h2><p class="muted" style="margin:-8px 0 12px">${esc(fmt(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
+      <div class="pdishes" id="pdishes"></div>
+      <label class="field"><input type="search" data-input="pq" placeholder="${esc(l.planSearch)}" aria-label="${esc(l.planSearch)}" autocomplete="off"></label>
+      <div class="presults" id="presults"></div>
+      <label class="field">${esc(l.planNotes)}<input name="pnotes" maxlength="200" value="${esc(m?.notes ?? '')}"></label>
+      <div class="btnrow">${plan.had ? `<button type="button" class="danger left" data-a="pclear">${esc(l.planClear)}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${esc(l.cancel)}</button><button type="button" class="primary" data-a="psave">${esc(l.save)}</button></div>`);
+    if (addId) addDish(addId); else drawPlan();
+  }
+  function addDish(id) {
+    const r = F.recipes.find((x) => x.id === id);
+    if (r && !plan.dishes.some((d) => d.recipe_id === id)) plan.dishes.push({ recipe_id: id, label: null, name: r.name, type: r.type });
+    drawPlan();
+  }
+  function drawPlan() {
+    const l = L(), box = document.getElementById('pdishes'), res = document.getElementById('presults');
+    if (!box || !plan) return;
+    // Hauptgerichte zuerst, Beilagen danach (so liest es sich wie „Bolognese mit Salat“)
+    plan.dishes.sort((a, b) => (a.type === 'Beilage') - (b.type === 'Beilage'));
+    box.innerHTML = plan.dishes.length ? plan.dishes.map((d, i) => {
+      const r = d.recipe_id ? F.recipes.find((x) => x.id === d.recipe_id) : null, img = imgUrl(r?.image_path);
+      return `<div class="pdish">${img ? `<img src="${esc(img)}" alt="">` : `<span class="wmi">${ctx.I.mealSmall}</span>`}<span class="pname"><b>${esc(d.name)}</b><span class="small muted">${esc(d.type ? typeLabel(d.type) : l.noRecipe)}</span></span><button type="button" class="iconbtn" data-a="pdel" data-v="${i}" aria-label="${esc(l.planRemove)}">×</button></div>`;
+    }).join('') : `<div class="small muted">${esc(l.planNone)}</div>`;
+    const q = plan.q.trim().toLowerCase();
+    const taken = new Set(plan.dishes.map((d) => d.recipe_id));
+    let list, head = '';
+    if (q) list = F.recipes.filter((r) => !taken.has(r.id) && r.name.toLowerCase().includes(q)).slice(0, 8);
+    else { head = `<div class="small muted">${esc(l.planSuggest)}</div>`; list = F.recipes.filter((r) => !taken.has(r.id) && (F.cooked.get(r.id)?.n ?? 0) > 0).sort((a, b) => F.cooked.get(b.id).n - F.cooked.get(a.id).n).slice(0, 6); }
+    res.innerHTML = head + list.map((r) => `<button type="button" class="pres" data-a="padd" data-v="${r.id}"><span>${esc(r.name)}</span><span class="small muted">${esc(typeLabel(r.type))}</span></button>`).join('')
+      + (q ? `<button type="button" class="pres own" data-a="pown">${ctx.I.plus}<span>${esc(l.planOwn(plan.q.trim()))}</span></button>` : '');
+  }
+  async function savePlan(clear = false) {
+    const { date } = plan, notes = clear ? null : ($dlg.querySelector('[name=pnotes]')?.value.trim() || null);
+    const dishes = clear ? [] : plan.dishes;
+    // edited_by: ab jetzt gehört dieser Tag AldenIOs, der Base44-Abgleich lässt ihn in Ruhe
+    let { error } = await sb.from('meal_days').upsert({ date, notes, b44_id: null, edited_by: S.me.key }, { onConflict: 'date' });
+    if (error) throw error;
+    ({ error } = await sb.from('meal_dishes').delete().eq('date', date)); if (error) throw error;
+    if (dishes.length) {
+      ({ error } = await sb.from('meal_dishes').insert(dishes.map((d, i) => ({ date, recipe_id: d.recipe_id, label: d.recipe_id ? null : d.label, position: i }))));
+      if (error) throw error;
+    }
+    plan = null; $dlg.close();
+    await loadMeals(date, date);
+    toast(L().planSaved); render();
+  }
+  function pickDayDialog(id) {
+    const l = L(), d0 = today();
+    let free = d0; for (let i = 0; i < 14 && mealOn(free)?.dishes.length; i++) free = addDays(free, 1);
+    openDialog(`<h2>${esc(l.planWhich)}</h2><form class="form" data-form="rplan" data-id="${id}">
+      <div class="quick"><button type="button" data-a="pickday" data-v="${d0}">${esc(l.today)}</button><button type="button" data-a="pickday" data-v="${addDays(d0, 1)}">${esc(l.tomorrow)}</button></div>
+      <label class="field"><input type="date" name="date" required value="${free}"></label>
+      <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${esc(l.cancel)}</button><button class="primary" type="submit">${esc(l.planNext)}</button></div></form>`);
+  }
+  FORMS.rplan = (form) => mealDialog(String(new FormData(form).get('date')), form.dataset.id);
+
   // ---------- Aktionen ----------
   Object.assign(A, {
     rtype: (v) => { F.type = v; render(); },
@@ -301,6 +370,14 @@ export function setupFood(ctx) {
       F.serv = { id, n: Math.max(1, Math.min(50, cur + Number(d))) };
       const y = $dlg.scrollTop; recipeDialog(id); $dlg.scrollTop = y;
     },
+    mealday: (d) => mealDialog(d),
+    padd: (id) => { addDish(id); const i = $dlg.querySelector('[data-input=pq]'); if (i) { i.value = ''; plan.q = ''; drawPlan(); i.focus(); } },
+    pown: () => { const name = plan.q.trim(); if (!name) return; plan.dishes.push({ recipe_id: null, label: name, name, type: null }); plan.q = ''; const i = $dlg.querySelector('[data-input=pq]'); if (i) i.value = ''; drawPlan(); },
+    pdel: (i) => { plan.dishes.splice(Number(i), 1); drawPlan(); },
+    psave: () => savePlan(false),
+    pclear: () => savePlan(true),
+    rplan: (id) => pickDayDialog(id),
+    pickday: (d) => mealDialog(d, $dlg.querySelector('form[data-form=rplan]')?.dataset.id),
     rnew: () => editDialog(null),
     rimport: () => importDialog(),
     redit: (id) => editDialog(F.recipes.find((x) => x.id === id)),
@@ -315,9 +392,17 @@ export function setupFood(ctx) {
 
   // Suche: nur die Kacheln neu zeichnen, damit das Eingabefeld den Fokus behält
   document.addEventListener('input', (ev) => {
+    if (ev.target.dataset?.input === 'pq' && plan) { plan.q = ev.target.value; drawPlan(); return; }
     if (ev.target.dataset?.input !== 'rq') return;
     F.q = ev.target.value;
     const g = document.getElementById('rgrid'); if (g) g.innerHTML = gridHtml();
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.target.dataset?.input !== 'pq' || !plan) return;
+    ev.preventDefault();
+    const first = document.querySelector('#presults [data-a="padd"]');
+    if (first && plan.q.trim()) A.padd(first.dataset.v); else A.pown();
   });
 
   return { viewFood, loadFood, addFood: () => editDialog(null), importUrl: runImport };

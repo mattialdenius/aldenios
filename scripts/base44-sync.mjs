@@ -119,7 +119,9 @@ async function main() {
     day.dishes.push(...(p.dishes ?? []));
     byDate.set(p.date, day);
   }
-  const days = [...byDate.values()];
+  // Tage, die in AldenIOs geplant wurden (edited_by), gehören ab dann AldenIOs
+  const edited = new Set((await rest('GET', 'meal_days?select=date&edited_by=not.is.null')).map((d) => d.date));
+  const days = [...byDate.values()].filter((d) => !edited.has(d.date));
   await upsert('meal_days', days.map((d) => ({ date: d.date, b44_id: d.b44_id, notes: d.notes.join(' · ') || null })), 'date');
   const daysGone = await prune('meal_days', days.map((d) => d.b44_id));
   if (days.length) await rest('DELETE', `meal_dishes?date=in.${inList(days.map((d) => d.date))}`, undefined, 'return=minimal');
@@ -154,7 +156,7 @@ async function main() {
 
   console.log(`Rezepte: ${recipeRows.length} abgeglichen, ${kept} in AldenIOs bearbeitet (Bilder neu kopiert: ${images}, gelöscht: ${recipesGone})`);
   if (imageErrors.length) console.log(`Bilder mit Fehler: ${imageErrors.length} (${[...new Set(imageErrors)].join('; ')})`);
-  console.log(`Essensplan: ${days.length} Tage, ${dishRows.length} Gerichte (gelöscht: ${daysGone})`);
+  console.log(`Essensplan: ${days.length} Tage, ${dishRows.length} Gerichte, ${edited.size} Tage in AldenIOs geplant (gelöscht: ${daysGone})`);
   console.log(`Einkaufsliste: ${shopRows.length} Einträge ab Woche ${week} (gelöscht: ${shopGone})`);
   console.log(`Wünsche: ${wishRows.length} (gelöscht: ${wishesGone})`);
 }
