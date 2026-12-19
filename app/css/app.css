@@ -300,3 +300,25 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .loading { display: flex; align-items: center; gap: 12px; padding: 18px 0; color: var(--muted); }
 .spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--text); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Essen im Kalender */
+.mealcard { cursor: pointer; }
+.wmeal { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 4px 10px 4px 4px; border-radius: 12px; border: none; background: #FDF1E7; color: var(--text); text-align: left; font-size: 14px; }
+.wmeal img, .wmeal .wmi { width: 30px; height: 30px; flex: none; border-radius: 9px; object-fit: cover; }
+.wmi { display: grid; place-items: center; background: #FCE6D6; color: #9A4A12; }
+.wmt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wmeal.empty-meal { background: transparent; border: 1px dashed #EBCDB6; }
+.wmeal.empty-meal .wmi { background: transparent; color: #C98552; }
+.wmeal:hover { filter: brightness(.98); }
+.me-meal { color: #9A4A12; font-weight: 600; }
+.me-meal svg { flex: none; width: 12px; height: 12px; }
+.mday .d.d-meal { background: #E07B2E; border-radius: 2px; }
+.pdishes { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.pdish { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 14px; background: #FDF1E7; }
+.pdish img, .pdish .wmi { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; flex: none; }
+.pname { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pdish .iconbtn { width: 36px; height: 36px; font-size: 20px; }
+.presults { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 14px; }
+.pres { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line2); background: var(--solid); text-align: left; }
+.pres.own { justify-content: flex-start; border-style: dashed; }
+.plan-hint { color: var(--link); font-weight: 600; }
