@@ -348,7 +348,6 @@ export function setupFood(ctx) {
   async function savePlan(clear = false) {
     const { date, wishId } = plan, notes = clear ? null : ($dlg.querySelector('[name=pnotes]')?.value.trim() || null);
     const dishes = clear ? [] : plan.dishes;
-    // edited_by: ab jetzt gehört dieser Tag AldenIOs, der Base44-Abgleich lässt ihn in Ruhe
     let { error } = await sb.from('meal_days').upsert({ date, notes, b44_id: null, edited_by: S.me.key }, { onConflict: 'date' });
     if (error) throw error;
     ({ error } = await sb.from('meal_dishes').delete().eq('date', date)); if (error) throw error;
@@ -359,6 +358,7 @@ export function setupFood(ctx) {
     if (wishId && !clear) { const { error: e2 } = await sb.from('wishes').update({ done: true }).eq('id', wishId); if (e2) console.error(e2); else ctx.onWishDone?.(wishId); }
     plan = null; $dlg.close();
     await loadMeals(date, date);
+    ctx.onMealSaved?.(date);
     toast(L().planSaved); render();
   }
   function pickDayDialog(id) {

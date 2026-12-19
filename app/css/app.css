@@ -356,3 +356,22 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .wact .secondary { display: inline-flex; align-items: center; gap: 6px; }
 .wact .iconbtn { margin-left: auto; font-size: 20px; }
 @media (max-width: 420px) { .wact .secondary span { font-size: 13px; } }
+/* Einkauf: Tage an- und abwählen */
+.sdayshead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.sweek { display: inline-flex; align-items: center; gap: 2px; color: var(--text2); }
+.sweek .iconbtn { width: 36px; height: 36px; border: none; background: transparent; font-size: 22px; line-height: 1; }
+.sweek .iconbtn:disabled { opacity: .3; cursor: default; }
+.sdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.sday { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 0 12px; border-radius: 16px; border: 1px solid var(--line2); background: var(--solid); color: var(--muted); box-shadow: var(--float); transition: background .15s, color .15s, transform .15s; }
+.sday b { font-size: 19px; color: var(--text); font-weight: 700; }
+.sday .sdw, .sday .sdm { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+.sday i { position: absolute; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; }
+.sday i.dot { background: var(--malin); }
+.sday.on { background: var(--accent); border-color: var(--accent); color: rgba(255,255,255,.75); transform: translateY(-1px); }
+.sday.on b { color: #fff; }
+.sday.on i.dot { background: #FFD9B8; }
+.sprog { margin-bottom: 12px; }
+.sprog .small { display: flex; justify-content: space-between; margin-bottom: 6px; }
+.sprog .bar { height: 6px; border-radius: 3px; background: var(--soft2); overflow: hidden; }
+.sprog .bar span { display: block; height: 100%; background: var(--ok); border-radius: 3px; transition: width .3s; }
+@media (prefers-reduced-motion: reduce) { .sday, .sprog .bar span { transition: none; } }
