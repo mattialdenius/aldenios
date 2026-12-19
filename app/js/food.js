@@ -4,6 +4,7 @@
 // ---------- Texte ----------
 const FT = {
   de: {
+    subRecipes: 'Rezepte', subShop: 'Einkauf', subWish: 'Wünsche',
     recipes: 'Rezepte', recipeWord: 'Rezepte', newRecipe: 'Neues Rezept', editRecipe: 'Rezept bearbeiten', all: 'Alle',
     search: 'Rezept suchen …', sortBy: 'Sortieren', sName: 'Name', sLast: 'Zuletzt', sMost: 'Häufig',
     none: 'Keine Rezepte gefunden.', loadError: 'Rezepte konnten nicht geladen werden.',
@@ -22,6 +23,7 @@ const FT = {
     types: { Hauptspeise: 'Hauptspeise', Beilage: 'Beilage', Dessert: 'Dessert', Fika: 'Fika', Drink: 'Drink' },
   },
   sv: {
+    subRecipes: 'Recept', subShop: 'Inköp', subWish: 'Önskemål',
     recipes: 'Recept', recipeWord: 'recept', newRecipe: 'Nytt recept', editRecipe: 'Redigera recept', all: 'Alla',
     search: 'Sök recept …', sortBy: 'Sortera', sName: 'Namn', sLast: 'Senast', sMost: 'Oftast',
     none: 'Inga recept hittades.', loadError: 'Recepten kunde inte laddas.',
@@ -104,7 +106,8 @@ export function setupFood(ctx) {
   const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, $dlg } = ctx;
   const L = () => FT[S.lang] ?? FT.de;
   const typeLabel = (k) => L().types[k] ?? k;
-  S.food = { recipes: [], cooked: new Map(), loaded: false, error: false, q: '', type: 'all', sort: localStorage.getItem('rsort') || 'name', serv: null };
+  S.food = { recipes: [], cooked: new Map(), loaded: false, error: false, q: '', type: 'all', sort: localStorage.getItem('rsort') || 'name', serv: null,
+    sub: ['recipes', 'shop', 'wish'].includes(sessionStorage.getItem('fsub')) ? sessionStorage.getItem('fsub') : 'recipes' };
   const F = S.food;
   let pendingDelete = null;
 
@@ -150,13 +153,19 @@ export function setupFood(ctx) {
     return list.length ? list.map(cardHtml).join('') : `<div class="empty">${esc(L().none)}</div>`;
   }
 
+  // Umschalter oben im Reiter Essen: Rezepte | Einkauf | Wünsche
+  function foodSeg() {
+    const l = L(), b = (k, label) => `<button data-a="fsub" data-v="${k}" aria-pressed="${F.sub === k}">${esc(label)}</button>`;
+    return `<div class="hctl"><div class="seg glass" role="group" aria-label="${esc(ctx.t().food)}">${b('recipes', l.subRecipes)}${b('shop', l.subShop)}${b('wish', l.subWish)}</div></div>`;
+  }
+
   function viewFood() {
     const l = L();
     const types = [...new Set([...TYPES, ...F.recipes.map((r) => r.type)])].filter((k) => F.recipes.some((r) => r.type === k));
     const chip = (k, label, n) => `<button class="fchip ${F.type === k ? 'on' : 'glass'}" data-a="rtype" data-v="${esc(k)}" ${F.type === k ? 'aria-current="true"' : ''}><span>${esc(label)}</span><span class="n">${n}</span></button>`;
     const sortBtn = (k, label) => `<button data-a="rsort" data-v="${k}" aria-pressed="${F.sort === k}">${esc(label)}</button>`;
     return {
-      head: `<div class="hmain"><div><div class="hsub">${F.recipes.length} ${esc(l.recipeWord)}</div><h1>${esc(l.recipes)}</h1></div></div>`,
+      head: `<div class="hmain"><div><div class="hsub">${F.recipes.length} ${esc(l.recipeWord)}</div><h1>${esc(l.recipes)}</h1></div></div>${foodSeg()}`,
       lift: `<div class="fchips" role="group" aria-label="${esc(l.fType)}">${chip('all', l.all, F.recipes.length)}${types.map((k) => chip(k, typeLabel(k), F.recipes.filter((r) => r.type === k).length)).join('')}</div>`,
       body: `<section class="recipes">
         <div class="toolbar rtools">
@@ -297,12 +306,14 @@ export function setupFood(ctx) {
   FORMS.rimport = (form) => runImport(String(new FormData(form).get('url')).trim());
 
   // ---------- Essen planen („Was gibt es?“) ----------
-  let plan = null; // { date, dishes: [{ recipe_id, label, name, type }], q }
-  async function mealDialog(date, addId) {
+  let plan = null; // { date, dishes: [{ recipe_id, label, name, type }], q, wishId }
+  // opts.label: Gericht ohne Rezept vorbelegen, opts.wishId: Wunsch, der beim Speichern erledigt ist
+  async function mealDialog(date, addId, opts = {}) {
     if (!F.loaded) await loadFood();
     await loadMeals(date, date);
     const m = mealOn(date);
-    plan = { date, dishes: (m?.dishes ?? []).map((x) => ({ ...x })), q: '', had: !!(m && (m.dishes.length || m.notes)) };
+    plan = { date, dishes: (m?.dishes ?? []).map((x) => ({ ...x })), q: '', had: !!(m && (m.dishes.length || m.notes)), wishId: opts.wishId ?? null };
+    if (opts.label && !plan.dishes.some((d) => d.name === opts.label)) plan.dishes.push({ recipe_id: null, label: opts.label, name: opts.label, type: null });
     const l = L();
     openDialog(`<h2>${esc(l.planTitle)}</h2><p class="muted" style="margin:-8px 0 12px">${esc(fmt(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>
       <div class="pdishes" id="pdishes"></div>
@@ -335,7 +346,7 @@ export function setupFood(ctx) {
       + (q ? `<button type="button" class="pres own" data-a="pown">${ctx.I.plus}<span>${esc(l.planOwn(plan.q.trim()))}</span></button>` : '');
   }
   async function savePlan(clear = false) {
-    const { date } = plan, notes = clear ? null : ($dlg.querySelector('[name=pnotes]')?.value.trim() || null);
+    const { date, wishId } = plan, notes = clear ? null : ($dlg.querySelector('[name=pnotes]')?.value.trim() || null);
     const dishes = clear ? [] : plan.dishes;
     // edited_by: ab jetzt gehört dieser Tag AldenIOs, der Base44-Abgleich lässt ihn in Ruhe
     let { error } = await sb.from('meal_days').upsert({ date, notes, b44_id: null, edited_by: S.me.key }, { onConflict: 'date' });
@@ -345,6 +356,7 @@ export function setupFood(ctx) {
       ({ error } = await sb.from('meal_dishes').insert(dishes.map((d, i) => ({ date, recipe_id: d.recipe_id, label: d.recipe_id ? null : d.label, position: i }))));
       if (error) throw error;
     }
+    if (wishId && !clear) { const { error: e2 } = await sb.from('wishes').update({ done: true }).eq('id', wishId); if (e2) console.error(e2); else ctx.onWishDone?.(wishId); }
     plan = null; $dlg.close();
     await loadMeals(date, date);
     toast(L().planSaved); render();
@@ -370,6 +382,7 @@ export function setupFood(ctx) {
       F.serv = { id, n: Math.max(1, Math.min(50, cur + Number(d))) };
       const y = $dlg.scrollTop; recipeDialog(id); $dlg.scrollTop = y;
     },
+    fsub: async (v) => { F.sub = v; sessionStorage.setItem('fsub', v); render(); await ctx.onFoodSub?.(v); },
     mealday: (d) => mealDialog(d),
     padd: (id) => { addDish(id); const i = $dlg.querySelector('[data-input=pq]'); if (i) { i.value = ''; plan.q = ''; drawPlan(); i.focus(); } },
     pown: () => { const name = plan.q.trim(); if (!name) return; plan.dishes.push({ recipe_id: null, label: name, name, type: null }); plan.q = ''; const i = $dlg.querySelector('[data-input=pq]'); if (i) i.value = ''; drawPlan(); },
@@ -405,5 +418,5 @@ export function setupFood(ctx) {
     if (first && plan.q.trim()) A.padd(first.dataset.v); else A.pown();
   });
 
-  return { viewFood, loadFood, addFood: () => editDialog(null), importUrl: runImport };
+  return { viewFood, loadFood, addFood: () => editDialog(null), importUrl: runImport, foodSeg, mealDialog, F, L, typeLabel };
 }

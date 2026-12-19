@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION } from './config.js';
 import { T, WEATHER } from './i18n.js';
 import { setupFood } from './food.js';
+import { setupShop } from './shop.js';
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
@@ -229,7 +230,7 @@ async function loadBirthdays() {
 
 async function loadAll() {
   const from = today(), to = addDays(from, 6);
-  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), S.tab === 'cal' ? loadCal() : null, S.tab === 'food' ? food.loadFood() : null]);
+  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), S.tab === 'cal' ? loadCal() : null, S.tab === 'food' ? loadFoodTab() : null]);
   render();
 }
 
@@ -544,7 +545,7 @@ function render() {
     return;
   }
   if (!S.me) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().noAccess}</p><button class="secondary" data-a="logout">${t().logout}</button></div></div>`; return; }
-  const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : S.tab === 'food' ? food.viewFood() : viewHeute();
+  const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.viewFood() : shop.view()) : viewHeute();
   const y = window.scrollY;
   $app.innerHTML = `<header class="hero"><div class="hin">${topbar()}${v.head}</div></header>
     <main class="wrap"><div class="lift">${v.lift}</div>${v.body}</main>${dock()}`;
@@ -557,8 +558,8 @@ const A = {
   logout: async () => { await sb.auth.signOut(); location.reload(); },
   account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
-  tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food' && !S.food.loaded) { await food.loadFood(); render(); } },
-  add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : S.tab === 'food' ? food.addFood() : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
+  tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food') { await loadFoodTab(); render(); } },
+  add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.addFood() : shop.focusAdd()) : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
   day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
   calnav: async (v) => {
     const k = S.calView === 'month' ? 'monthOffset' : 'weekOffset';
@@ -615,7 +616,14 @@ const A = {
 let pendingDelete = null;
 // Formulare, die andere Module (z. B. food.js) anmelden: data-form="<name>" → Funktion(form)
 const FORMS = {};
-const food = setupFood({ S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, $dlg });
+const ctx = { S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, memberName, $dlg };
+const food = setupFood(ctx);
+const shop = setupShop(ctx, food);
+// Reiter Essen: was gerade gebraucht wird, nachladen (Rezepte braucht auch der Wunsch → Kalender)
+async function loadFoodTab() {
+  await Promise.all([S.food.loaded ? null : food.loadFood(), S.shop.loaded || S.food.sub === 'recipes' ? null : shop.loadShop()]);
+}
+ctx.onFoodSub = async () => { await loadFoodTab(); render(); };
 
 function confirmStep(id) {
   if (pendingDelete === id) { pendingDelete = null; return true; }
@@ -844,6 +852,11 @@ async function start(session) {
   const mealRefresh = () => { clearTimeout(mtimer); mtimer = setTimeout(async () => { await (S.tab === 'cal' ? loadCal() : loadMeals()); if (!$dlg.open) render(); }, 600); };
   sb.channel('aldenios-meals').on('postgres_changes', { event: '*', schema: 'public', table: 'meal_days' }, mealRefresh)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'meal_dishes' }, mealRefresh).subscribe();
+  // Einkaufsliste und Wünsche live: beim gemeinsamen Einkaufen sieht jeder sofort, was abgehakt ist
+  let stimer;
+  const shopRefresh = () => { clearTimeout(stimer); stimer = setTimeout(async () => { if (!S.shop.loaded) return; await shop.loadShop(); if (S.tab === 'food' && S.food.sub !== 'recipes' && !$dlg.open && !document.activeElement?.matches('.sinput,.winput')) render(); }, 500); };
+  sb.channel('aldenios-shop').on('postgres_changes', { event: '*', schema: 'public', table: 'shopping_items' }, shopRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'wishes' }, shopRefresh).subscribe();
 }
 
 if (!configured) render();
