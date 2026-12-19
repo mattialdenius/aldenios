@@ -1,5 +1,5 @@
 // Einfacher Service Worker: App-Dateien offline verfügbar, Daten immer live.
-const CACHE = 'aldenios-v8';
+const CACHE = 'aldenios-v10';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/i18n.js', 'js/food.js', 'js/shop.js', 'js/words.js', 'js/config.js', 'manifest.webmanifest', 'icons/icon.svg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))); self.clients.claim(); });

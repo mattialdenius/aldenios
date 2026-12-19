@@ -359,6 +359,7 @@ export function setupFood(ctx) {
     if (wishId && !clear) { const { error: e2 } = await sb.from('wishes').update({ done: true }).eq('id', wishId); if (e2) console.error(e2); else ctx.onWishDone?.(wishId); }
     plan = null; $dlg.close();
     await loadMeals(date, date);
+    ctx.onMealSaved?.(date);
     toast(L().planSaved); render();
   }
   function pickDayDialog(id) {
