@@ -37,9 +37,9 @@ const upsert = (table, rows, conflict) =>
 const inList = (vals) => `(${vals.map((v) => `"${String(v).replace(/"/g, '')}"`).join(',')})`;
 
 // Einträge aus Base44 löschen, die es dort nicht mehr gibt
-async function prune(table, keepIds) {
+async function prune(table, keepIds, extra = '') {
   const filter = keepIds.length ? `b44_id=not.in.${inList(keepIds)}` : 'b44_id=not.is.null';
-  const gone = await rest('DELETE', `${table}?b44_id=not.is.null&${filter}`);
+  const gone = await rest('DELETE', `${table}?b44_id=not.is.null&${filter}${extra}`);
   return gone?.length ?? 0;
 }
 
@@ -49,8 +49,9 @@ const clean = (s) => { const v = String(s ?? '').trim(); return v || null; };
 
 async function copyImage(b44Id, url) {
   const r = await fetch(url);
-  if (!r.ok) throw new Error('Bild ' + r.status);
-  const type = (r.headers.get('content-type') || 'image/jpeg').split(';')[0];
+  if (!r.ok) throw new Error('Download ' + r.status);
+  let type = (r.headers.get('content-type') || '').split(';')[0];
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) type = /\.png$/i.test(url) ? 'image/png' : /\.webp$/i.test(url) ? 'image/webp' : 'image/jpeg';
   const ext = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg';
   const path = `b44/${b44Id}.${ext}`;
   const up = await fetch(`${SB}/storage/v1/object/${BUCKET}/${path}`, {
@@ -58,7 +59,7 @@ async function copyImage(b44Id, url) {
     headers: { ...sbHeaders, 'Content-Type': type, 'x-upsert': 'true' },
     body: Buffer.from(await r.arrayBuffer()),
   });
-  if (!up.ok) throw new Error('Bild-Upload ' + up.status + ' ' + (await up.text()).slice(0, 200));
+  if (!up.ok) throw new Error(`Upload ${up.status} (${Math.round(Number(r.headers.get('content-length') || 0) / 1024)} KB)`);
   return path;
 }
 
@@ -74,16 +75,19 @@ async function main() {
   if (!recipes.length) throw new Error('Base44 lieferte keine Rezepte – Abbruch ohne Änderungen');
 
   // --- Rezepte (mit Bildern) ---
-  const existing = await rest('GET', 'recipes?select=b44_id,b44_image,image_path&b44_id=not.is.null');
+  // Rezepte, die in AldenIOs bearbeitet wurden (edited_by), gehören ab dann AldenIOs und bleiben unberührt.
+  const existing = await rest('GET', 'recipes?select=id,b44_id,b44_image,image_path,edited_by&b44_id=not.is.null');
   const known = new Map(existing.map((r) => [r.b44_id, r]));
-  let images = 0, imageErrors = 0;
+  let images = 0, kept = 0;
+  const imageErrors = [];
   const recipeRows = [];
   for (const r of recipes) {
     const old = known.get(r.id);
+    if (old?.edited_by) { kept++; continue; }
     let image_path = old?.image_path ?? null;
     const url = clean(r.image_url);
     if (url && (old?.b44_image !== url || !image_path)) {
-      try { image_path = await copyImage(r.id, url); images++; } catch { imageErrors++; }
+      try { image_path = await copyImage(r.id, url); images++; } catch (e) { imageErrors.push(e.message); }
     }
     if (!url) image_path = null;
     recipeRows.push({
@@ -103,8 +107,8 @@ async function main() {
     });
   }
   const savedRecipes = await upsert('recipes', recipeRows, 'b44_id');
-  const recipeId = new Map(savedRecipes.map((r) => [r.b44_id, r.id]));
-  const recipesGone = await prune('recipes', recipes.map((r) => r.id));
+  const recipeId = new Map([...existing, ...savedRecipes].map((r) => [r.b44_id, r.id]));
+  const recipesGone = await prune('recipes', recipes.map((r) => r.id), '&edited_by=is.null');
 
   // --- Essensplan (pro Tag zusammengefasst) ---
   const byDate = new Map();
@@ -148,7 +152,8 @@ async function main() {
   await upsert('wishes', wishRows, 'b44_id');
   const wishesGone = await prune('wishes', wishRows.map((w) => w.b44_id));
 
-  console.log(`Rezepte: ${recipeRows.length} (Bilder neu kopiert: ${images}, Fehler: ${imageErrors}, gelöscht: ${recipesGone})`);
+  console.log(`Rezepte: ${recipeRows.length} abgeglichen, ${kept} in AldenIOs bearbeitet (Bilder neu kopiert: ${images}, gelöscht: ${recipesGone})`);
+  if (imageErrors.length) console.log(`Bilder mit Fehler: ${imageErrors.length} (${[...new Set(imageErrors)].join('; ')})`);
   console.log(`Essensplan: ${days.length} Tage, ${dishRows.length} Gerichte (gelöscht: ${daysGone})`);
   console.log(`Einkaufsliste: ${shopRows.length} Einträge ab Woche ${week} (gelöscht: ${shopGone})`);
   console.log(`Wünsche: ${wishRows.length} (gelöscht: ${wishesGone})`);
