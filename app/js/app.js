@@ -236,7 +236,7 @@ async function loadAll() {
 
 // ---------- Ansichten ----------
 function topbar() {
-  return `<div class="hbar"><div class="brand-name">Alden<span>IOs</span></div>
+  return `<div class="hbar"><div class="brand-name"><img class="brand-logo" src="icons/icon-192.png" alt="">Alden<span>IOs</span></div>
     <div class="top-right">
       <div class="seg glass" role="group" aria-label="Sprache / Språk"><button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button></div>
       <button class="avatar ${esc(S.me.key)}" data-a="account" aria-label="${esc(t().account)}: ${esc(S.me.name)}">${esc(S.me.name[0])}</button>
@@ -540,7 +540,7 @@ function render() {
   document.documentElement.lang = S.lang;
   if (!configured) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().notConfigured}</p></div></div>`; return; }
   if (!S.session) {
-    $app.innerHTML = `<div class="login"><div class="card"><div class="logo">${I.home}</div><div class="brand-name">Alden<span>IOs</span></div><p class="muted">${t().loginHint}</p><button class="primary" data-a="login" style="width:100%">${t().login}</button>
+    $app.innerHTML = `<div class="login"><div class="card"><img class="logo" src="icons/icon-192.png" alt=""><div class="brand-name">Alden<span>IOs</span></div><p class="muted">${t().loginHint}</p><button class="primary" data-a="login" style="width:100%">${t().login}</button>
       <div class="seg" role="group" aria-label="Sprache / Språk"><button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button></div></div></div>`;
     return;
   }
