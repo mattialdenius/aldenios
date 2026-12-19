@@ -11,7 +11,7 @@ const ST = {
     item: 'Eintrag', category: 'Bereich im Laden', pantry: 'Haben wir immer da (Grundvorrat)', pantryHint: 'Kommt dann nicht mehr automatisch auf die Liste.',
     pantryTitle: 'Grundvorrat', pantryNone: 'Noch nichts im Grundvorrat.', pantryRemove: 'Aus dem Grundvorrat nehmen',
     delete: 'Löschen', close: 'Schließen', save: 'Speichern', amount: 'Menge',
-    cats: { veg: 'Obst & Gemüse', bread: 'Brot & Backwaren', cool: 'Kühlregal', meat: 'Fleisch & Fisch', frozen: 'Tiefkühl', pantry: 'Vorrat & Gewürze', drinks: 'Getränke', home: 'Haushalt & Drogerie', other: 'Sonstiges' },
+    cats: { veg: 'Obst, Gemüse & Eier', bread: 'Brot & Backwaren', cool: 'Kühlregal', sweets: 'Süßes & Knabber', breakfast: 'Müsli, Kaffee & Tee', staples: 'Mehl, Nudeln & Reis', deli: 'Käse & Wurst', meat: 'Fleisch & Fisch', pantry: 'Gewürze & Vorrat', drug: 'Drogerie', home: 'Haushalt', drinks: 'Getränke', frozen: 'Tiefkühl', other: 'Sonstiges' },
     wishes: 'Wünsche', wishPh: 'Was wünschst du dir? Gericht oder Einkauf …', wishEmpty: 'Keine offenen Wünsche.', toCal: 'In den Kalender', toShop: 'Auf die Einkaufsliste',
     wishShopped: 'Auf der Einkaufsliste', wishDay: 'An welchem Tag?', next: 'Weiter', cancel: 'Abbrechen', today: 'Heute', tomorrow: 'Morgen', by: 'von',
   },
@@ -24,23 +24,30 @@ const ST = {
     item: 'Post', category: 'Avdelning i butiken', pantry: 'Har vi alltid hemma (basvara)', pantryHint: 'Hamnar då inte längre automatiskt på listan.',
     pantryTitle: 'Basvaror', pantryNone: 'Inga basvaror än.', pantryRemove: 'Ta bort från basvaror',
     delete: 'Ta bort', close: 'Stäng', save: 'Spara', amount: 'Mängd',
-    cats: { veg: 'Frukt & grönt', bread: 'Bröd & bageri', cool: 'Kyl & mejeri', meat: 'Kött & fisk', frozen: 'Fryst', pantry: 'Skafferi & kryddor', drinks: 'Dryck', home: 'Hushåll & hygien', other: 'Övrigt' },
+    cats: { veg: 'Frukt, grönt & ägg', bread: 'Bröd & bageri', cool: 'Kyl & mejeri', sweets: 'Godis & snacks', breakfast: 'Flingor, kaffe & te', staples: 'Mjöl, pasta & ris', deli: 'Ost & chark', meat: 'Kött & fisk', pantry: 'Kryddor & skafferi', drug: 'Hygien', home: 'Hushåll', drinks: 'Dryck', frozen: 'Fryst', other: 'Övrigt' },
     wishes: 'Önskemål', wishPh: 'Vad önskar du dig? Rätt eller inköp …', wishEmpty: 'Inga öppna önskemål.', toCal: 'Till kalendern', toShop: 'Till inköpslistan',
     wishShopped: 'På inköpslistan', wishDay: 'Vilken dag?', next: 'Vidare', cancel: 'Avbryt', today: 'Idag', tomorrow: 'Imorgon', by: 'från',
   },
 };
-const CATS = ['veg', 'bread', 'cool', 'meat', 'frozen', 'pantry', 'drinks', 'home', 'other'];
+// Reihenfolge = Weg durch Mattis Lieblingsladen
+const CATS = ['veg', 'bread', 'cool', 'sweets', 'breakfast', 'staples', 'deli', 'meat', 'pantry', 'drug', 'home', 'drinks', 'frozen', 'other'];
 
 // Erste Einordnung nach Stichwörtern (Deutsch + Schwedisch); was man selbst zuordnet, merkt sich AldenIOs
 const GUESS = [
   ['frozen', /tiefkühl|tk-|fryst|glass\b|eis\b|fiskpinn|fischstäbchen|pommes|erbsen tk/],
-  ['veg', /tomat(?!enmark|pur)|zwiebel|lök|kartoffel|potatis|paprika|gurk|apfel|äpple|zitron|citron|lime|salat|sallad|knoblauch|vitlök|möhre|karotte|morot|banan|zucchini|squash|brokkoli|broccoli|spinat|spenat|pilz|champignon|svamp|pfifferling|kantarell|lauch|purjo|sellerie|selleri|avocado|ingwer|ingefära|petersilie|persilja|basilikum|basilika|dill|koriander|schnittlauch|gräslök|kürbis|pumpa|aubergine|orange|apelsin|beere|bär|trauben|druvor|rucola|kohl|kål|mais|majs|frühlingszwiebel|salladslök|chili|rote bete|rödbet|obst|frukt|gemüse/],
-  ['cool', /milch|mjölk|käse|ost\b|ost$|parmesan|mozzarella|feta|halloumi|joghurt|yoghurt|quark|kvarg|sahne|grädde|butter|smör|crème|creme|schmand|eier|ei\b|ägg|frischkäse|färskost|filmjölk|tofu|hummus/],
-  ['meat', /fleisch|kött|hack|färs|hähnchen|huhn|kyckling|pute|kalkon|rind|nöt|schwein|fläsk|lachs|lax|fisch|fisk|garnel|räkor|thunfisch|tonfisk|bacon|speck|schinken|skinka|wurst|korv|salami|chorizo|filet|filé/],
+  ['drug', /zahnpasta|tandkräm|zahnbürste|tandborste|shampoo|duschgel|seife|tvål|deo|sonnencreme|windel|blöj|feuchttücher|våtservett|binden|tampon|rasier|watte|pflaster|plåster/],
+  ['home', /papier|spül|disk|tvätt|wasch|müllbeutel|soppåse|fryspåse|påsar|alufolie|folie|toalett|klopapier|küchenrolle|hushållspapper|batteri|schwamm|svamp till|reiniger|rengöring|kerze|ljus\b/],
+  ['pantry', /tomatenmark|tomatpuré|passata|krossade|gehackte tomaten|dose|burk|konserv|kokosmilch|kokosmjölk/],
+  ['breakfast', /müsli|musli|granola|haferflocken|havregryn|cornflakes|flingor|kaffee|kaffe|tee\b|te\b|kakao|marmelade|sylt|honig|honung|nutella|erdnussbutter|jordnötssmör/],
+  ['sweets', /schokolade|choklad|chips|gummi|bonbon|godis|kekse|keks|kex|knabber|snack|popcorn|salzstangen|nüsse|nötter|erdnüsse|jordnötter|lakritz|praline/],
+  ['deli', /käse|ost\b|ost$|parmesan|mozzarella|feta|halloumi|gouda|cheddar|wurst|korv|salami|chorizo|schinken|skinka|aufschnitt|pålägg|leberwurst/],
+  ['drinks', /wein(?!trauben)|vin\b|rotwein(?!trauben)|bier|saft|juice|wasser|vatten|cola|limo|läsk|sprudel|gin|tonic|sirup/],
+  ['veg', /eier|ei\b|ägg|tomat|zwiebel|lök|kartoffel|potatis|paprika(?!pulver)|gurk|apfel|äpple|zitron|citron|lime|salat|sallad|knoblauch|vitlök|möhre|karotte|morot|banan|zucchini|squash|brokkoli|broccoli|spinat|spenat|pilz|champignon|svamp|pfifferling|kantarell|lauch|purjo|sellerie|selleri|avocado|ingwer|ingefära|petersilie|persilja|basilikum|basilika|dill|koriander|schnittlauch|gräslök|kürbis|pumpa|aubergine|orange|apelsin|beere|bär|trauben|druvor|rucola|kohl|kål|mais|majs|frühlingszwiebel|salladslök|chili|rote bete|rödbet|obst|frukt|gemüse/],
+  ['cool', /milch|mjölk|joghurt|yoghurt|quark|kvarg|sahne|grädde|butter|smör|crème|creme|schmand|frischkäse|färskost|filmjölk|tofu|hummus|margarine/],
+  ['meat', /fleisch|kött|hack|färs|hähnchen|huhn|kyckling|pute|kalkon|rind|nöt|schwein|fläsk|lachs|lax|fisch|fisk|garnel|räkor|thunfisch|tonfisk|bacon|speck|filet|filé/],
   ['bread', /brot|bröd|brötchen|fralla|baguette|ciabatta|toast|tortilla|wrap|pita|knäcke|bulle|kuchen|kaka/],
-  ['drinks', /wein|vin\b|rotwein|bier|saft|juice|wasser|vatten|cola|limo|läsk|sprudel|kaffee|kaffe|tee\b|te\b|gin|tonic/],
-  ['home', /papier|spül|disk|tvätt|wasch|seife|tvål|zahnpasta|tandkräm|shampoo|müllbeutel|soppåse|fryspåse|påsar|alufolie|folie|windel|blöj|toalett|klopapier|küchenrolle|hushållspapper|batteri/],
-  ['pantry', /mehl|mjöl|zucker|socker|reis|ris\b|pasta|nudel|spaghetti|penne|fusilli|gnocchi|couscous|bulgur|linsen|linser|bohnen|bönor|kichererbsen|kikärt|öl\b|olivenöl|olivolja|olja|essig|vinäger|brühe|buljong|fond|salz|salt|pfeffer|peppar|gewürz|krydda|paprikapulver|curry|zimt|kanel|honig|honung|senf|senap|ketchup|soja|tomatenmark|tomatpuré|passata|krossade|dose|burk|konserv|nüsse|nötter|mandel|haferflocken|havregryn|backpulver|bakpulver|hefe|jäst|vanille|kakao|schokolade|choklad|müsli|marmelade|sylt|polenta|maizena|stärke|mayonnaise|majonnäs|kokosmilch|kokosmjölk/],
+  ['staples', /mehl|mjöl|zucker|socker|reis|ris\b|pasta|nudel|spaghetti|penne|fusilli|lasagne|gnocchi|couscous|bulgur|linsen|linser|quinoa|polenta|backpulver|bakpulver|hefe|jäst|vanille|maizena|stärke|grieß|semmelbrösel|ströbröd/],
+  ['pantry', /öl\b|olivenöl|olivolja|olja|essig|vinäger|brühe|buljong|fond|salz|salt|pfeffer|peppar|gewürz|krydda|paprikapulver|curry|zimt|kanel|senf|senap|ketchup|soja|mayonnaise|majonnäs|bohnen|bönor|kichererbsen|kikärt|mandel|oliven/],
 ];
 const normName = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const UNIT_ALIAS = { stück: 'st', stk: 'st', st: 'st', 'st.': 'st', msk: 'el', el: 'el', tsk: 'tl', tl: 'tl', liter: 'l' };
@@ -68,7 +75,7 @@ export function setupShop(ctx, food) {
   function catOf(item) {
     if (item.category && CATS.includes(item.category)) return item.category;
     const n = normName(item.name);
-    if (SH.cats[n]) return SH.cats[n];
+    if (CATS.includes(SH.cats[n])) return SH.cats[n];
     for (const [c, re] of GUESS) if (re.test(n)) return c;
     return 'other';
   }
