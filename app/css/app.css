@@ -322,3 +322,37 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .pres { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line2); background: var(--solid); text-align: left; }
 .pres.own { justify-content: flex-start; border-style: dashed; }
 .plan-hint { color: var(--link); font-weight: 600; }
+
+/* Essen: Einkaufsliste und Wünsche */
+.sadd { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 8px; border-radius: 26px; }
+.sadd input { flex: 1; min-width: 0; height: 44px; border: none; background: transparent; padding: 0 12px; font-size: 16px; outline: none; }
+.sadd .primary { width: 44px; padding: 0; flex: none; }
+.shop, .wishes { display: flex; flex-direction: column; gap: 14px; }
+.shop .toolbar .secondary { display: inline-flex; align-items: center; gap: 8px; }
+.slist { display: flex; flex-direction: column; gap: 12px; }
+.sgroup { padding: 12px 14px; gap: 0; }
+.sgroup h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 2px 0 4px; }
+.sitem { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.sitem:last-child { border-bottom: none; }
+.sitem .check { margin-left: -8px; }
+.sitem.done .check span { background: var(--ok); border-color: var(--ok); }
+.sbody { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; min-height: 48px; border: none; background: transparent; text-align: left; padding: 0; color: var(--text); font-size: 16px; }
+.sname { min-width: 0; overflow-wrap: anywhere; }
+.samt { margin-left: auto; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.swish { color: #A12850; background: #FBE3EE; font-size: 11px; padding: 1px 6px; }
+.sdone .sname { text-decoration: line-through; color: var(--faint); }
+.sdone .chead h3 { margin: 0; }
+.catpick { display: inline-flex; }
+.catpick input { position: absolute; opacity: 0; pointer-events: none; }
+.catpick span { height: 38px; padding: 0 12px; border-radius: 19px; border: 1px solid var(--line2); background: var(--solid); font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; cursor: pointer; }
+.catpick input:checked + span { background: var(--accent); color: #fff; border-color: var(--accent); }
+.catpick input:focus-visible + span { outline: 2px solid var(--link); outline-offset: 2px; }
+.pantry { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.ptag { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; }
+.ptag button { width: 26px; height: 26px; border: none; background: transparent; border-radius: 50%; font-size: 16px; color: var(--muted); }
+.wish { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.wtext { display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
+.wact { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.wact .secondary { display: inline-flex; align-items: center; gap: 6px; }
+.wact .iconbtn { margin-left: auto; font-size: 20px; }
+@media (max-width: 420px) { .wact .secondary span { font-size: 13px; } }
