@@ -5,6 +5,7 @@ import { makeDict, unitIn } from './words.js';
 const ST = {
   de: {
     shop: 'Einkauf', openWord: 'offen', addPh: 'Eintrag hinzufügen, z. B. „2 l Milch“', add: 'Hinzufügen',
+    ownBy: (n) => `Von Hand eingetragen${n ? ` von ${n}` : ''}`, ownLegend: 'Punkt = von Hand eingetragen',
     daysLabel: 'Nur diese Tage einkaufen:', refresh: 'Aktualisieren', prevWeek: 'Vorige Woche', nextWeek: 'Nächste Woche', progress: (d, n) => `${d} von ${n} erledigt`, planned: 'Essen geplant',
     built: (n) => `${n} Zutaten aus dem Essensplan`,
     empty: 'Die Liste ist leer.', inCart: 'Im Wagen', clearDone: 'Abgehakte löschen', other: 'Sonstiges',
@@ -18,6 +19,7 @@ const ST = {
   },
   sv: {
     shop: 'Inköp', openWord: 'kvar', addPh: 'Lägg till, t.ex. ”2 l mjölk”', add: 'Lägg till',
+    ownBy: (n) => `Tillagd för hand${n ? ` av ${n}` : ''}`, ownLegend: 'Prick = tillagd för hand',
     daysLabel: 'Handla bara för dessa dagar:', refresh: 'Uppdatera', prevWeek: 'Förra veckan', nextWeek: 'Nästa vecka', progress: (d, n) => `${d} av ${n} klart`, planned: 'Mat planerad',
     built: (n) => `${n} ingredienser från matplanen`,
     empty: 'Listan är tom.', inCart: 'I vagnen', clearDone: 'Ta bort avbockade', other: 'Övrigt',
@@ -105,13 +107,13 @@ export function setupShop(ctx, food) {
   function groupItems(xs) {
     const m = new Map();
     for (const x of xs) { const k = keyOf(x.name); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
-    return [...m.values()].map((g) => ({ ids: g.map((x) => x.id), first: g[0], name: nameOf(g[0].name), amount: g.length > 1 ? sumAmounts(g) : amountText(g[0]), checked: g[0].checked, wish: g.some((x) => x.source === 'wish') }));
+    return [...m.values()].map((g) => ({ ids: g.map((x) => x.id), first: g[0], name: nameOf(g[0].name), amount: g.length > 1 ? sumAmounts(g) : amountText(g[0]), checked: g[0].checked, wish: g.some((x) => x.source === 'wish'), own: g.find((x) => x.source === 'manual') }));
   }
   function itemRow(g) {
     const v = g.ids.join(',');
     return `<div class="sitem ${g.checked ? 'done' : ''}">
       <button class="check" data-a="stoggle" data-v="${v}" aria-pressed="${g.checked}" aria-label="${esc(g.name)}"><span>${g.checked ? ctx.I.check(14) : ''}</span></button>
-      <button class="sbody" data-a="sitem" data-v="${v}"><span class="sname">${esc(g.name)}</span>${g.amount ? `<span class="samt">${esc(g.amount)}</span>` : ''}${g.wish ? `<span class="tag swish">♥</span>` : ''}</button>
+      <button class="sbody" data-a="sitem" data-v="${v}">${g.own ? `<span class="sown ${esc(g.own.created_by || '')}" title="${esc(L().ownBy(ctx.memberName(g.own.created_by)))}" aria-label="${esc(L().ownBy(ctx.memberName(g.own.created_by)))}"></span>` : ''}<span class="sname">${esc(g.name)}</span>${g.amount ? `<span class="samt">${esc(g.amount)}</span>` : ''}${g.wish ? `<span class="tag swish">♥</span>` : ''}</button>
     </div>`;
   }
   function listHtml() {
@@ -121,7 +123,8 @@ export function setupShop(ctx, food) {
     if (!SH.items.length) return `<div class="empty">${esc(l.empty)}</div>`;
     const open = groupItems(SH.items.filter((x) => !x.checked)), done = groupItems(SH.items.filter((x) => x.checked));
     const groups = CATS.map((c) => [c, open.filter((g) => catOf(g.first) === c).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, xs]) => xs.length);
-    return groups.map(([c, xs]) => `<section class="card sgroup"><h3>${esc(l.cats[c])}</h3>${xs.map(itemRow).join('')}</section>`).join('')
+    const legend = open.some((g) => g.own) ? `<div class="small muted slegend"><span class="sown"></span>${esc(l.ownLegend)}</div>` : '';
+    return legend + groups.map(([c, xs]) => `<section class="card sgroup"><h3>${esc(l.cats[c])}</h3>${xs.map(itemRow).join('')}</section>`).join('')
       + (done.length ? `<section class="card sgroup sdone"><div class="chead"><h3>${esc(l.inCart)} · ${done.length}</h3><button class="link" data-a="sclear">${esc(l.clearDone)}</button></div>${done.map(itemRow).join('')}</section>` : '');
   }
   function viewShop() {
