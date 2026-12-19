@@ -38,9 +38,9 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
 3. **Authentication** → **URL Configuration**:
    - Site URL: `https://mattialdenius.github.io/aldenios/`
    - Redirect URLs: `https://mattialdenius.github.io/aldenios/**`
-4. **Edge Functions** bereitstellen: `calendar`, `meals` und `recipe-import` aus dem Ordner `supabase/functions`.
+4. **Edge Functions** bereitstellen: `calendar` und `recipe-import` aus dem Ordner `supabase/functions`.
    *(Erledigt von Claude am 17.12.2026.)* Per Kommandozeile ginge es so:
-   `npx supabase functions deploy calendar meals recipe-import --no-verify-jwt --project-ref DEIN-PROJEKT`
+   `npx supabase functions deploy calendar recipe-import --no-verify-jwt --project-ref DEIN-PROJEKT`
 5. **Edge Functions** → **Secrets** anlegen:
 
    | Name | Wert |
@@ -49,7 +49,6 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
    | `CAL_FAMILIE` | Kalender-ID „Familie“ |
    | `CAL_MATTI` | Kalender-ID „Matti“ |
    | `CAL_MALIN` | Kalender-ID „Malin“ |
-   | `B44_TOKEN` | dein Base44-Zugangsschlüssel (am besten einen neuen erstellen) |
 
 6. In [`app/js/config.js`](app/js/config.js) die Projekt-URL und den **anon/publishable key** eintragen (Supabase → Project Settings → API). Diese beiden Werte sind öffentlich und dürfen im Code stehen.
    *(Erledigt von Claude am 17.12.2026.)*
@@ -73,7 +72,6 @@ Dann im Repository → **Settings** → **Secrets and variables** → **Actions*
 |---|---|
 | `GOOGLE_SERVICE_ACCOUNT` | Inhalt der JSON-Datei (wie oben) |
 | `CAL_FAMILIE`, `CAL_MATTI`, `CAL_MALIN` | Kalender-IDs |
-| `B44_TOKEN` | Base44-Zugangsschlüssel |
 | `SUPABASE_URL` | Supabase-Projekt-URL |
 | `SUPABASE_SERVICE_KEY` | Supabase **service_role** key (geheim, nur hier eintragen) |
 | `MATTI_PHONE` | z. B. `+4917612345678` |
@@ -104,7 +102,7 @@ Auf Windows in Chrome oder Edge das Installieren-Symbol in der Adressleiste ankl
 ### Gut zu wissen
 
 - **Essen:** Rezepte, Essensplan, Einkaufsliste und Wünsche liegen in Supabase, Rezeptbilder im privaten Speicher `recipe-images`.
-  Bis zum Umstieg holt der Workflow **Essensdaten aus Base44 abgleichen** stündlich alles aus der alten Base44-App (Reiter **Actions** → **Run workflow** für sofort).
+  Die Daten aus der alten Base44-App wurden am 19.12.2026 übernommen. Seitdem ist AldenIOs die einzige Quelle; Änderungen in Base44 kommen nicht mehr an.
 
 - **Wer sieht was:** Dienstliche Aufgaben sieht nur die eigene Person. Aufgaben mit „privat + dienstlich“ sind für beide sichtbar.
   Termine sind für beide sichtbar, auch dienstlich markierte.

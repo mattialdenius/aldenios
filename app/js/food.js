@@ -262,7 +262,7 @@ export function setupFood(ctx) {
       ingredients: String(fd.get('ingredients') || '').split('\n').map(parseIngredient).filter(Boolean),
       instructions: String(fd.get('instructions') || '').trim() || null,
       source_url: String(fd.get('source_url') || '').trim() || null,
-      edited_by: S.me.key, // in AldenIOs bearbeitet: der Base44-Abgleich überschreibt es nicht mehr
+      edited_by: S.me.key, // wer zuletzt bearbeitet hat
     };
     const file = fd.get('image');
     if (!old && fd.get('draft_image')) row.image_path = String(fd.get('draft_image'));
@@ -348,6 +348,7 @@ export function setupFood(ctx) {
   async function savePlan(clear = false) {
     const { date, wishId } = plan, notes = clear ? null : ($dlg.querySelector('[name=pnotes]')?.value.trim() || null);
     const dishes = clear ? [] : plan.dishes;
+    // edited_by: wer den Tag zuletzt geplant hat
     let { error } = await sb.from('meal_days').upsert({ date, notes, b44_id: null, edited_by: S.me.key }, { onConflict: 'date' });
     if (error) throw error;
     ({ error } = await sb.from('meal_dishes').delete().eq('date', date)); if (error) throw error;
