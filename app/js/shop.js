@@ -1,5 +1,6 @@
 // AldenIOs – Essen: Einkaufsliste und Wünsche
 import { parseIngredient, parseNumber } from './food.js';
+import { makeDict, unitIn } from './words.js';
 
 const ST = {
   de: {
@@ -11,6 +12,7 @@ const ST = {
     item: 'Eintrag', category: 'Bereich im Laden', pantry: 'Haben wir immer da (Grundvorrat)', pantryHint: 'Kommt dann nicht mehr automatisch auf die Liste.',
     pantryTitle: 'Grundvorrat', pantryNone: 'Noch nichts im Grundvorrat.', pantryRemove: 'Aus dem Grundvorrat nehmen',
     delete: 'Löschen', close: 'Schließen', save: 'Speichern', amount: 'Menge',
+    inDe: 'Auf Deutsch', inSv: 'Auf Schwedisch', wordHint: 'Mit beiden Namen erkennt die Liste den Artikel in beiden Sprachen, fasst ihn zusammen und zeigt ihn in der eingestellten Sprache.',
     cats: { veg: 'Obst, Gemüse & Eier', bread: 'Brot & Backwaren', cool: 'Kühlregal', sweets: 'Süßes & Knabber', breakfast: 'Müsli, Kaffee & Tee', staples: 'Mehl, Nudeln & Reis', deli: 'Käse & Wurst', meat: 'Fleisch & Fisch', pantry: 'Gewürze & Vorrat', drug: 'Drogerie', home: 'Haushalt', drinks: 'Getränke', frozen: 'Tiefkühl', other: 'Sonstiges' },
     wishes: 'Wünsche', wishPh: 'Was wünschst du dir? Gericht oder Einkauf …', wishEmpty: 'Keine offenen Wünsche.', toCal: 'In den Kalender', toShop: 'Auf die Einkaufsliste',
     wishShopped: 'Auf der Einkaufsliste', wishDay: 'An welchem Tag?', next: 'Weiter', cancel: 'Abbrechen', today: 'Heute', tomorrow: 'Morgen', by: 'von',
@@ -24,6 +26,7 @@ const ST = {
     item: 'Post', category: 'Avdelning i butiken', pantry: 'Har vi alltid hemma (basvara)', pantryHint: 'Hamnar då inte längre automatiskt på listan.',
     pantryTitle: 'Basvaror', pantryNone: 'Inga basvaror än.', pantryRemove: 'Ta bort från basvaror',
     delete: 'Ta bort', close: 'Stäng', save: 'Spara', amount: 'Mängd',
+    inDe: 'På tyska', inSv: 'På svenska', wordHint: 'Med båda namnen känner listan igen varan på båda språken, slår ihop den och visar den på valt språk.',
     cats: { veg: 'Frukt, grönt & ägg', bread: 'Bröd & bageri', cool: 'Kyl & mejeri', sweets: 'Godis & snacks', breakfast: 'Flingor, kaffe & te', staples: 'Mjöl, pasta & ris', deli: 'Ost & chark', meat: 'Kött & fisk', pantry: 'Kryddor & skafferi', drug: 'Hygien', home: 'Hushåll', drinks: 'Dryck', frozen: 'Fryst', other: 'Övrigt' },
     wishes: 'Önskemål', wishPh: 'Vad önskar du dig? Rätt eller inköp …', wishEmpty: 'Inga öppna önskemål.', toCal: 'Till kalendern', toShop: 'Till inköpslistan',
     wishShopped: 'På inköpslistan', wishDay: 'Vilken dag?', next: 'Vidare', cancel: 'Avbryt', today: 'Idag', tomorrow: 'Imorgon', by: 'från',
@@ -56,51 +59,74 @@ const normUnit = (u) => { const v = normName(u); return UNIT_ALIAS[v] ?? v; };
 export function setupShop(ctx, food) {
   const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, addDays, $dlg } = ctx;
   const L = () => ST[S.lang] ?? ST.de;
-  const SH = (S.shop = { items: [], wishes: [], pantry: [], cats: {}, loaded: false, error: false });
+  const SH = (S.shop = { items: [], wishes: [], pantry: [], cats: {}, words: [], loaded: false, error: false });
+  let dict = makeDict();
+  const keyOf = (name) => dict.keyOf(name);
+  const nameOf = (name) => dict.display(name, S.lang);
 
   async function loadShop() {
     const [it, w, st] = await Promise.all([
       sb.from('shopping_items').select('*').order('created_at'),
       sb.from('wishes').select('*').eq('done', false).order('created_at', { ascending: false }),
-      sb.from('settings').select('*').in('key', ['shop_pantry', 'shop_categories']),
+      sb.from('settings').select('*').in('key', ['shop_pantry', 'shop_categories', 'shop_words']),
     ]);
     if (it.error || w.error) { console.error(it.error || w.error); SH.error = true; return; }
     SH.error = false; SH.loaded = true; SH.items = it.data; SH.wishes = w.data;
     for (const x of st.data ?? []) {
       if (x.key === 'shop_pantry') SH.pantry = Array.isArray(x.value) ? x.value : [];
       if (x.key === 'shop_categories') SH.cats = x.value && typeof x.value === 'object' ? x.value : {};
+      if (x.key === 'shop_words') SH.words = Array.isArray(x.value) ? x.value : [];
     }
+    dict = makeDict(SH.words);
   }
   const saveSetting = async (key, value) => { const { error } = await sb.from('settings').upsert({ key, value }); if (error) throw error; };
   function catOf(item) {
     if (item.category && CATS.includes(item.category)) return item.category;
-    const n = normName(item.name);
-    if (CATS.includes(SH.cats[n])) return SH.cats[n];
-    for (const [c, re] of GUESS) if (re.test(n)) return c;
+    const k = keyOf(item.name), n = normName(item.name);
+    for (const c of [SH.cats[k], SH.cats[n], dict.catOf(item.name)]) if (CATS.includes(c)) return c;
+    const de = normName(dict.display(item.name, 'de'));
+    for (const [c, re] of GUESS) if (re.test(n) || re.test(de)) return c;
     return 'other';
   }
-  const amountText = (x) => [x.amount, x.unit].filter(Boolean).join(' ');
+  const pantryKeys = () => new Set(SH.pantry.map(keyOf));
+  const amountText = (x) => [x.amount, unitIn(x.unit, S.lang)].filter(Boolean).join(' ');
 
   // ---------- Einkaufsliste ----------
-  function itemRow(x) {
-    const amt = amountText(x);
-    return `<div class="sitem ${x.checked ? 'done' : ''}">
-      <button class="check" data-a="stoggle" data-v="${x.id}" aria-pressed="${x.checked}" aria-label="${esc(x.name)}"><span>${x.checked ? ctx.I.check(14) : ''}</span></button>
-      <button class="sbody" data-a="sitem" data-v="${x.id}"><span class="sname">${esc(x.name)}</span>${amt ? `<span class="samt">${esc(amt)}</span>` : ''}${x.source === 'wish' ? `<span class="tag swish">♥</span>` : ''}</button>
+  // Gleiche Artikel (auch Eier und Ägg) stehen in einer Zeile, Mengen werden zusammengezählt
+  function sumAmounts(xs) {
+    const per = new Map(), texts = [];
+    for (const x of xs) {
+      const v = parseNumber(x.amount), u = x.unit || '';
+      if (v != null) { const c = per.get(normUnit(u)) ?? { v: 0, u }; c.v += v; per.set(normUnit(u), c); }
+      else if (x.amount || x.unit) texts.push(amountText(x));
+    }
+    const loc = ctx.t().locale;
+    return [...[...per.values()].map((c) => [c.v.toLocaleString(loc, { maximumFractionDigits: 2 }), unitIn(c.u, S.lang)].filter(Boolean).join(' ')), ...texts].join(' + ');
+  }
+  function groupItems(xs) {
+    const m = new Map();
+    for (const x of xs) { const k = keyOf(x.name); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+    return [...m.values()].map((g) => ({ ids: g.map((x) => x.id), first: g[0], name: nameOf(g[0].name), amount: g.length > 1 ? sumAmounts(g) : amountText(g[0]), checked: g[0].checked, wish: g.some((x) => x.source === 'wish') }));
+  }
+  function itemRow(g) {
+    const v = g.ids.join(',');
+    return `<div class="sitem ${g.checked ? 'done' : ''}">
+      <button class="check" data-a="stoggle" data-v="${v}" aria-pressed="${g.checked}" aria-label="${esc(g.name)}"><span>${g.checked ? ctx.I.check(14) : ''}</span></button>
+      <button class="sbody" data-a="sitem" data-v="${v}"><span class="sname">${esc(g.name)}</span>${g.amount ? `<span class="samt">${esc(g.amount)}</span>` : ''}${g.wish ? `<span class="tag swish">♥</span>` : ''}</button>
     </div>`;
   }
   function listHtml() {
     const l = L();
     if (SH.error) return `<div class="err">${esc(food.L().loadError)}</div>`;
     if (!SH.loaded) return '<div class="muted">…</div>';
-    const open = SH.items.filter((x) => !x.checked), done = SH.items.filter((x) => x.checked);
     if (!SH.items.length) return `<div class="empty">${esc(l.empty)}</div>`;
-    const groups = CATS.map((c) => [c, open.filter((x) => catOf(x) === c).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, xs]) => xs.length);
+    const open = groupItems(SH.items.filter((x) => !x.checked)), done = groupItems(SH.items.filter((x) => x.checked));
+    const groups = CATS.map((c) => [c, open.filter((g) => catOf(g.first) === c).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, xs]) => xs.length);
     return groups.map(([c, xs]) => `<section class="card sgroup"><h3>${esc(l.cats[c])}</h3>${xs.map(itemRow).join('')}</section>`).join('')
       + (done.length ? `<section class="card sgroup sdone"><div class="chead"><h3>${esc(l.inCart)} · ${done.length}</h3><button class="link" data-a="sclear">${esc(l.clearDone)}</button></div>${done.map(itemRow).join('')}</section>` : '');
   }
   function viewShop() {
-    const l = L(), open = SH.items.filter((x) => !x.checked).length;
+    const l = L(), open = groupItems(SH.items.filter((x) => !x.checked)).length;
     return {
       head: `<div class="hmain"><div><div class="hsub">${open} ${esc(l.openWord)}</div><h1>${esc(l.shop)}</h1></div></div>${food.foodSeg()}`,
       lift: `<form class="sadd card" data-form="shopadd"><input name="q" class="sinput" placeholder="${esc(l.addPh)}" aria-label="${esc(l.addPh)}" autocomplete="off" maxlength="120"><button class="primary" type="submit" aria-label="${esc(l.add)}">${ctx.I.plus}</button></form>`,
@@ -136,11 +162,11 @@ export function setupShop(ctx, food) {
     const fd = new FormData(form), from = String(fd.get('from')), to = String(fd.get('to'));
     const { data, error } = await sb.from('meal_dishes').select('recipe:recipes(ingredients)').gte('date', from).lte('date', to).not('recipe_id', 'is', null);
     if (error) throw error;
-    const pantry = new Set(SH.pantry.map(normName));
+    const pantry = pantryKeys();
     const sum = new Map();
     for (const d of data) for (const i of d.recipe?.ingredients ?? []) {
-      const n = normName(i.name); if (!n || pantry.has(n)) continue;
-      const key = `${n}|${normUnit(i.unit)}`;
+      const n = normName(i.name); if (!n || pantry.has(keyOf(i.name))) continue;
+      const key = `${keyOf(i.name)}|${normUnit(i.unit)}`;
       const cur = sum.get(key) ?? { name: i.name.trim(), unit: i.unit || null, nums: 0, texts: [], any: false };
       const v = parseNumber(i.amount);
       if (v != null) { cur.nums += v; cur.any = true; } else if (i.amount) cur.texts.push(i.amount);
@@ -154,43 +180,61 @@ export function setupShop(ctx, food) {
     }));
     // Neu aufbauen: alte Einträge aus dem Plan ersetzen, abgehakte bleiben abgehakt, eigene Einträge bleiben unberührt
     const old = SH.items.filter((x) => x.source === 'plan');
-    const wasChecked = new Set(old.filter((x) => x.checked).map((x) => `${normName(x.name)}|${normUnit(x.unit)}`));
+    const wasChecked = new Set(old.filter((x) => x.checked).map((x) => `${keyOf(x.name)}|${normUnit(x.unit)}`));
     if (old.length) { const { error: e1 } = await sb.from('shopping_items').delete().in('id', old.map((x) => x.id)); if (e1) throw e1; }
     const { error: e2 } = await sb.from('shopping_items').insert(rows.map((r) => ({ name: r.name, amount: r.amount, unit: r.unit, source: 'plan', checked: wasChecked.has(r.key), created_by: S.me.key })));
     if (e2) throw e2;
     $dlg.close(); await loadShop(); toast(L().built(rows.length)); render();
   };
 
-  function itemDialog(id) {
-    const x = SH.items.find((k) => k.id === id); if (!x) return;
-    const l = L(), cur = catOf(x), inPantry = SH.pantry.map(normName).includes(normName(x.name));
-    openDialog(`<h2>${esc(x.name)}</h2><form class="form" data-form="shopitem" data-id="${x.id}">
-      <div class="cols"><label class="field">${esc(l.item)}<input name="name" required maxlength="120" value="${esc(x.name)}"></label><label class="field">${esc(l.amount)}<input name="amount" maxlength="40" value="${esc(amountText(x))}"></label></div>
+  function itemDialog(v) {
+    const ids = String(v).split(','), xs = ids.map((id) => SH.items.find((k) => k.id === id)).filter(Boolean); if (!xs.length) return;
+    const x = xs[0], l = L(), cur = catOf(x), inPantry = pantryKeys().has(keyOf(x.name));
+    const name = nameOf(x.name), amount = xs.length > 1 ? sumAmounts(xs) : amountText(x);
+    const both = dict.both(x.name) ?? (S.lang === 'sv' ? { de: '', sv: x.name } : { de: x.name, sv: '' });
+    openDialog(`<h2>${esc(name)}</h2><form class="form" data-form="shopitem" data-ids="${esc(ids.join(','))}">
+      <div class="cols"><label class="field">${esc(l.inDe)}<input name="de" maxlength="120" value="${esc(both.de)}"></label><label class="field">${esc(l.inSv)}<input name="sv" maxlength="120" value="${esc(both.sv)}"></label></div>
+      <div class="small muted" style="margin-top:-6px">${esc(l.wordHint)}</div>
+      <label class="field">${esc(l.amount)}<input name="amount" maxlength="60" value="${esc(amount)}"></label>
       <div class="field">${esc(l.category)}<div class="quick">${CATS.map((c) => `<label class="catpick"><input type="radio" name="cat" value="${c}" ${c === cur ? 'checked' : ''}><span>${esc(l.cats[c])}</span></label>`).join('')}</div></div>
       <label class="checkline"><input type="checkbox" name="pantry" ${inPantry ? 'checked' : ''}>${esc(l.pantry)}</label>
       <div class="small muted">${esc(l.pantryHint)}</div>
-      <div class="btnrow"><button type="button" class="danger left" data-a="sdel" data-v="${x.id}">${esc(l.delete)}</button><button type="button" class="secondary" data-a="closedlg">${esc(l.close)}</button><button class="primary" type="submit">${esc(l.save)}</button></div></form>`);
+      <div class="btnrow"><button type="button" class="danger left" data-a="sdel" data-v="${esc(ids.join(','))}">${esc(l.delete)}</button><button type="button" class="secondary" data-a="closedlg">${esc(l.close)}</button><button class="primary" type="submit">${esc(l.save)}</button></div></form>`);
   }
   FORMS.shopitem = async (form) => {
-    const fd = new FormData(form), x = SH.items.find((k) => k.id === form.dataset.id); if (!x) return;
-    const name = String(fd.get('name')).trim(), amt = parseIngredient(`${fd.get('amount') || ''} x`.trim());
+    const fd = new FormData(form), ids = form.dataset.ids.split(','), x = SH.items.find((k) => k.id === ids[0]); if (!x) return;
+    const de = String(fd.get('de') || '').trim(), sv = String(fd.get('sv') || '').trim();
+    if (!de && !sv) return;
+    const before = dict.both(x.name);
+    // Neue oder geänderte Übersetzung merken
+    if ((de && sv) && (!before || before.de !== de || before.sv !== sv)) {
+      const same = (w) => [w.de, w.sv].some((f) => [de, sv, before?.own ? before.de : null, before?.own ? before.sv : null].filter(Boolean).map(normName).includes(normName(f)));
+      SH.words = [...SH.words.filter((w) => !same(w)), { de, sv }];
+      dict = makeDict(SH.words);
+      await saveSetting('shop_words', SH.words);
+    }
+    const name = (S.lang === 'sv' ? sv || de : de || sv);
+    const rawAmt = String(fd.get('amount') || '').trim(), amt = parseIngredient(`${rawAmt} x`);
     const cat = String(fd.get('cat') || 'other');
     const row = { name, amount: amt?.amount ?? null, unit: amt?.unit ?? null, category: cat };
-    if (!String(fd.get('amount') || '').trim()) { row.amount = null; row.unit = null; }
-    else if (!amt?.amount) { row.amount = String(fd.get('amount')).trim(); row.unit = null; }
+    if (!rawAmt) { row.amount = null; row.unit = null; }
+    else if (!amt?.amount || /\+/.test(rawAmt)) { row.amount = rawAmt; row.unit = null; }
     const { error } = await sb.from('shopping_items').update(row).eq('id', x.id); if (error) throw error;
     Object.assign(x, row);
-    // Bereich und Grundvorrat für diese Zutat merken
-    const n = normName(name);
-    if (SH.cats[n] !== cat) { SH.cats = { ...SH.cats, [n]: cat }; await saveSetting('shop_categories', SH.cats); }
-    const inPantry = SH.pantry.map(normName).includes(n), want = fd.get('pantry') === 'on';
-    if (want !== inPantry) { SH.pantry = want ? [...SH.pantry, name] : SH.pantry.filter((p) => normName(p) !== n); await saveSetting('shop_pantry', SH.pantry); }
+    // Zusammengefasste Zeilen werden zu einem Eintrag
+    const rest = ids.slice(1);
+    if (rest.length) { const { error: e2 } = await sb.from('shopping_items').delete().in('id', rest); if (e2) throw e2; SH.items = SH.items.filter((k) => !rest.includes(k.id)); }
+    // Bereich und Grundvorrat für diesen Artikel merken
+    const k = keyOf(name);
+    if (SH.cats[k] !== cat) { SH.cats = { ...SH.cats, [k]: cat }; await saveSetting('shop_categories', SH.cats); }
+    const inPantry = pantryKeys().has(k), want = fd.get('pantry') === 'on';
+    if (want !== inPantry) { SH.pantry = want ? [...SH.pantry, name] : SH.pantry.filter((p) => keyOf(p) !== k); await saveSetting('shop_pantry', SH.pantry); }
     $dlg.close(); render();
   };
   function pantryDialog() {
     const l = L();
     openDialog(`<h2>${esc(l.pantryTitle)}</h2><p class="small muted" style="margin-top:-6px">${esc(l.pantryHint)}</p>
-      <div class="pantry">${SH.pantry.length ? SH.pantry.map((p, i) => `<span class="tag ptag">${esc(p)}<button type="button" data-a="sunpantry" data-v="${i}" aria-label="${esc(l.pantryRemove)}: ${esc(p)}">×</button></span>`).join('') : `<span class="muted">${esc(l.pantryNone)}</span>`}</div>
+      <div class="pantry">${SH.pantry.length ? SH.pantry.map((p, i) => `<span class="tag ptag">${esc(nameOf(p))}<button type="button" data-a="sunpantry" data-v="${i}" aria-label="${esc(l.pantryRemove)}: ${esc(p)}">×</button></span>`).join('') : `<span class="muted">${esc(l.pantryNone)}</span>`}</div>
       <div class="btnrow"><button class="secondary" data-a="closedlg">${esc(l.close)}</button></div>`);
   }
 
@@ -238,14 +282,14 @@ export function setupShop(ctx, food) {
 
   // ---------- Aktionen ----------
   Object.assign(A, {
-    stoggle: async (id) => {
-      const x = SH.items.find((k) => k.id === id); if (!x) return;
-      x.checked = !x.checked; redrawList();
-      const { error } = await sb.from('shopping_items').update({ checked: x.checked }).eq('id', id);
-      if (error) { x.checked = !x.checked; redrawList(); fail(error); }
+    stoggle: async (v) => {
+      const xs = String(v).split(',').map((id) => SH.items.find((k) => k.id === id)).filter(Boolean); if (!xs.length) return;
+      const to = !xs[0].checked; xs.forEach((x) => { x.checked = to; }); redrawList();
+      const { error } = await sb.from('shopping_items').update({ checked: to }).in('id', xs.map((x) => x.id));
+      if (error) { xs.forEach((x) => { x.checked = !to; }); redrawList(); fail(error); }
     },
-    sitem: (id) => itemDialog(id),
-    sdel: async (id) => { $dlg.close(); const { error } = await sb.from('shopping_items').delete().eq('id', id); if (error) return fail(error); SH.items = SH.items.filter((x) => x.id !== id); render(); },
+    sitem: (v) => itemDialog(v),
+    sdel: async (v) => { const ids = String(v).split(','); $dlg.close(); const { error } = await sb.from('shopping_items').delete().in('id', ids); if (error) return fail(error); SH.items = SH.items.filter((x) => !ids.includes(x.id)); render(); },
     sclear: async () => {
       const ids = SH.items.filter((x) => x.checked).map((x) => x.id); if (!ids.length) return;
       const { error } = await sb.from('shopping_items').delete().in('id', ids); if (error) return fail(error);
