@@ -14,6 +14,8 @@ const FT = {
     fIngredients: 'Zutaten (eine pro Zeile, z. B. „200 g Mehl“)', fInstructions: 'Zubereitung', fSource: 'Link zum Originalrezept',
     edit: 'Bearbeiten', close: 'Schließen', delete: 'Löschen', deleteConfirm: 'Wirklich löschen?', cancel: 'Abbrechen', save: 'Speichern',
     saved: 'Gespeichert', deleted: 'Gelöscht', imageError: 'Bild konnte nicht hochgeladen werden.', less: 'Weniger', more: 'Mehr',
+    importTitle: 'Rezept aus dem Internet', importBtn: 'Rezept per Link übernehmen', importHint: 'Link zur Rezeptseite einfügen, z. B. von Chefkoch, ICA oder Köket.', importUrl: 'Link', importGo: 'Übernehmen',
+    importing: 'Rezept wird gelesen …', importPartial: 'Auf dieser Seite steht kein vollständiges Rezept. Name und Bild sind übernommen, den Rest bitte ergänzen.', importCheck: 'Bitte kurz prüfen und speichern.', importError: 'Diese Seite konnte nicht gelesen werden.',
     types: { Hauptspeise: 'Hauptspeise', Beilage: 'Beilage', Dessert: 'Dessert', Fika: 'Fika', Drink: 'Drink' },
   },
   sv: {
@@ -27,6 +29,8 @@ const FT = {
     fIngredients: 'Ingredienser (en per rad, t.ex. ”2 dl grädde”)', fInstructions: 'Gör så här', fSource: 'Länk till originalreceptet',
     edit: 'Redigera', close: 'Stäng', delete: 'Ta bort', deleteConfirm: 'Verkligen ta bort?', cancel: 'Avbryt', save: 'Spara',
     saved: 'Sparat', deleted: 'Borttaget', imageError: 'Bilden kunde inte laddas upp.', less: 'Färre', more: 'Fler',
+    importTitle: 'Recept från nätet', importBtn: 'Hämta recept via länk', importHint: 'Klistra in länken till receptsidan, t.ex. från ICA, Köket eller Arla.', importUrl: 'Länk', importGo: 'Hämta',
+    importing: 'Receptet läses in …', importPartial: 'Sidan innehåller inget fullständigt recept. Namn och bild är hämtade, fyll i resten.', importCheck: 'Kontrollera snabbt och spara.', importError: 'Sidan kunde inte läsas.',
     types: { Hauptspeise: 'Huvudrätt', Beilage: 'Tillbehör', Dessert: 'Efterrätt', Fika: 'Fika', Drink: 'Dryck' },
   },
 };
@@ -91,7 +95,7 @@ async function shrinkImage(file, max = 1600) {
 }
 
 export function setupFood(ctx) {
-  const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, imageUrls, imgUrl, $dlg } = ctx;
+  const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, imageUrls, imgUrl, fnFetch, $dlg } = ctx;
   const L = () => FT[S.lang] ?? FT.de;
   const typeLabel = (k) => L().types[k] ?? k;
   S.food = { recipes: [], cooked: new Map(), loaded: false, error: false, q: '', type: 'all', sort: localStorage.getItem('rsort') || 'name', serv: null };
@@ -194,13 +198,17 @@ export function setupFood(ctx) {
   }
 
   // ---------- Bearbeiten ----------
-  function editDialog(r) {
-    const l = L(), img = r ? imgUrl(r.image_path) : null;
+  // r mit id = bearbeiten; r ohne id = neues Rezept mit vorausgefüllten Werten (z. B. aus dem Link-Import)
+  function editDialog(r, note = '') {
+    const l = L(), img = r ? imgUrl(r.image_path) : null, isNew = !r?.id;
     const types = [...new Set([...TYPES, ...(r ? [r.type] : [])])];
     const opt5 = (v) => `<option value="">–</option>${[1, 2, 3, 4, 5].map((i) => `<option value="${i}" ${v === i ? 'selected' : ''}>${i}</option>`).join('')}`;
     pendingDelete = null;
-    openDialog(`<h2>${esc(r ? l.editRecipe : l.newRecipe)}</h2>
+    openDialog(`<h2>${esc(isNew ? l.newRecipe : l.editRecipe)}</h2>
+    ${isNew && !r ? `<button type="button" class="secondary importbtn" data-a="rimport">${ctx.I.link}${esc(l.importBtn)}</button>` : ''}
+    ${note ? `<div class="note">${esc(note)}</div>` : ''}
     <form class="form" data-form="recipe" data-id="${r?.id ?? ''}">
+      ${isNew && r?.image_path ? `<input type="hidden" name="draft_image" value="${esc(r.image_path)}">` : ''}
       <label class="field">${esc(l.fName)}<input name="name" required maxlength="120" value="${esc(r?.name ?? '')}"></label>
       <div class="cols">
         <label class="field">${esc(l.fType)}<select name="type">${types.map((k) => `<option value="${esc(k)}" ${(r?.type ?? 'Hauptspeise') === k ? 'selected' : ''}>${esc(typeLabel(k))}</option>`).join('')}</select></label>
@@ -221,7 +229,7 @@ export function setupFood(ctx) {
       <label class="field">${esc(l.fInstructions)}<textarea name="instructions" rows="8">${esc(r?.instructions ?? '')}</textarea></label>
       <label class="field">${esc(l.fTags)}<input name="tags" maxlength="300" value="${esc((r?.tags ?? []).join(', '))}"></label>
       <label class="field">${esc(l.fSource)}<input type="url" name="source_url" maxlength="1000" value="${esc(r?.source_url ?? '')}"></label>
-      <div class="btnrow">${r ? `<button type="button" class="danger left" data-a="rdel" data-v="${r.id}">${esc(l.delete)}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${esc(l.cancel)}</button><button class="primary" type="submit">${esc(l.save)}</button></div>
+      <div class="btnrow">${!isNew ? `<button type="button" class="danger left" data-a="rdel" data-v="${r.id}">${esc(l.delete)}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${esc(l.cancel)}</button><button class="primary" type="submit">${esc(l.save)}</button></div>
     </form>`);
   }
 
@@ -242,6 +250,7 @@ export function setupFood(ctx) {
       edited_by: S.me.key, // in AldenIOs bearbeitet: der Base44-Abgleich überschreibt es nicht mehr
     };
     const file = fd.get('image');
+    if (!old && fd.get('draft_image')) row.image_path = String(fd.get('draft_image'));
     if (fd.get('noimage') === 'on') row.image_path = null;
     if (file && file.size) {
       try {
@@ -260,6 +269,27 @@ export function setupFood(ctx) {
     if (saved) recipeDialog(saved.id); else $dlg.close();
   }
 
+  // ---------- Import per Link ----------
+  function importDialog(url = '') {
+    const l = L();
+    openDialog(`<h2>${esc(l.importTitle)}</h2><form class="form" data-form="rimport">
+      <p class="small muted" style="margin:0">${esc(l.importHint)}</p>
+      <label class="field">${esc(l.importUrl)}<input type="url" name="url" required inputmode="url" value="${esc(url)}" placeholder="https://"></label>
+      <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${esc(l.cancel)}</button><button class="primary" type="submit">${esc(l.importGo)}</button></div>
+    </form>`);
+  }
+  async function runImport(url) {
+    const l = L();
+    openDialog(`<h2>${esc(l.importTitle)}</h2><div class="loading"><span class="spinner"></span>${esc(l.importing)}</div>`);
+    try {
+      const { found, recipe } = await fnFetch('recipe-import', { url });
+      const draft = { ...recipe, ingredients: (recipe.ingredients ?? []).map(parseIngredient).filter(Boolean), type: 'Hauptspeise', servings: recipe.servings || 4 };
+      if (draft.image_path) await imageUrls([draft.image_path]);
+      editDialog(draft, found ? l.importCheck : l.importPartial);
+    } catch (e) { console.error(e); importDialog(url); toast(l.importError); }
+  }
+  FORMS.rimport = (form) => runImport(String(new FormData(form).get('url')).trim());
+
   // ---------- Aktionen ----------
   Object.assign(A, {
     rtype: (v) => { F.type = v; render(); },
@@ -272,6 +302,7 @@ export function setupFood(ctx) {
       const y = $dlg.scrollTop; recipeDialog(id); $dlg.scrollTop = y;
     },
     rnew: () => editDialog(null),
+    rimport: () => importDialog(),
     redit: (id) => editDialog(F.recipes.find((x) => x.id === id)),
     rdel: async (id, el) => {
       if (pendingDelete !== id) { pendingDelete = id; el.textContent = L().deleteConfirm; return; }
@@ -289,5 +320,5 @@ export function setupFood(ctx) {
     const g = document.getElementById('rgrid'); if (g) g.innerHTML = gridHtml();
   });
 
-  return { viewFood, loadFood, addFood: () => editDialog(null) };
+  return { viewFood, loadFood, addFood: () => editDialog(null), importUrl: runImport };
 }

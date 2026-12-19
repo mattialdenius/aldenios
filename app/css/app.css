@@ -291,3 +291,8 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .instr { white-space: pre-wrap; line-height: 1.55; }
 .imgrow { display: flex; align-items: center; gap: 12px; }
 .imgrow img { width: 72px; height: 54px; object-fit: cover; border-radius: 10px; }
+.importbtn { width: 100%; margin-bottom: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.note { background: var(--u2-bg); color: var(--u2-fg); border-radius: 14px; padding: 10px 14px; font-size: 14px; margin-bottom: 14px; }
+.loading { display: flex; align-items: center; gap: 12px; padding: 18px 0; color: var(--muted); }
+.spinner { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--text); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

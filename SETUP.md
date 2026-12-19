@@ -38,9 +38,9 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
 3. **Authentication** → **URL Configuration**:
    - Site URL: `https://mattialdenius.github.io/aldenios/`
    - Redirect URLs: `https://mattialdenius.github.io/aldenios/**`
-4. **Edge Functions** bereitstellen: `calendar` und `meals` aus dem Ordner `supabase/functions`.
+4. **Edge Functions** bereitstellen: `calendar`, `meals` und `recipe-import` aus dem Ordner `supabase/functions`.
    *(Erledigt von Claude am 17.12.2026.)* Per Kommandozeile ginge es so:
-   `npx supabase functions deploy calendar meals --project-ref DEIN-PROJEKT`
+   `npx supabase functions deploy calendar meals recipe-import --no-verify-jwt --project-ref DEIN-PROJEKT`
 5. **Edge Functions** → **Secrets** anlegen:
 
    | Name | Wert |
