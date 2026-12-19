@@ -107,6 +107,10 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .ib-matti { background: var(--matti-bg); } .ib-malin { background: var(--malin-bg); } .ib-familie { background: var(--fam-bg); } .ib-bday { background: #FBE3EE; color: #B0336E; }
 .evtext { flex: 1; min-width: 0; }
 .evtext .title { font-weight: 600; overflow-wrap: anywhere; }
+.evedit { cursor: pointer; border-radius: 12px; transition: background .15s; }
+.evedit:hover, .evedit:focus-visible { background: var(--soft); outline: none; }
+.evrow.evedit { margin: 0 -8px; padding: 8px; }
+.week .we.evedit { margin: -3px -6px; padding: 3px 6px; }
 .evtime { font-weight: 600; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .tag { padding: 3px 9px; border-radius: 8px; background: var(--soft2); color: var(--text2); font-weight: 600; }
