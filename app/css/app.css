@@ -122,6 +122,7 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 
 /* Essen, Wetter, Geburtstage */
 .mealrow, .wleft { display: flex; gap: 14px; align-items: center; min-width: 0; }
+.mealimg { width: 64px; height: 64px; flex: none; border-radius: 16px; object-fit: cover; box-shadow: 0 6px 16px rgba(30, 45, 70, .16); background: #FCE6D6; }
 .mealtext { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wtop { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .temp { font-size: 28px; font-weight: 300; letter-spacing: -.03em; line-height: 1; text-align: right; white-space: nowrap; }

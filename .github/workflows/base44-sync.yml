@@ -1,0 +1,27 @@
+name: Essensdaten aus Base44 abgleichen
+
+# Übergangslösung bis zum Umstieg: holt Rezepte, Essensplan, Einkaufsliste und Wünsche
+# aus der alten Base44-App nach Supabase. Läuft stündlich und auf Knopfdruck.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: base44-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/base44-sync.mjs
+        env:
+          B44_TOKEN: ${{ secrets.B44_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

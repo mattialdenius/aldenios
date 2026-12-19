@@ -75,22 +75,23 @@ async function events(token, calId) {
   }).filter((e) => e.onToday);
 }
 
+// Essen heute aus der eigenen Datenbank (Rezepte, Essensplan)
 async function meal() {
-  if (!env.B44_TOKEN) return null;
-  const base = env.B44_API_BASE || 'https://mmmm-mumsigmatmedmatti.base44.app/api';
-  const get = async (p) => { const r = await fetch(base + p, { headers: { Authorization: `Bearer ${env.B44_TOKEN}` } }); if (!r.ok) throw new Error('Base44 ' + r.status); return r.json(); };
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) return null;
   try {
-    const plans = await get('/entities/MealPlan?sort_by=-date&limit=20');
-    const p = plans.find((x) => x.date === today);
-    if (!p) return null;
+    const q = new URLSearchParams({ select: 'notes,meal_dishes(position,label,recipe:recipes(name,type))', date: `eq.${today}` });
+    const r = await fetch(`${env.SUPABASE_URL}/rest/v1/meal_days?${q}`, { headers: { apikey: env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}` } });
+    if (!r.ok) { console.log('Essensplan nicht lesbar:', r.status); return null; }
+    const day = (await r.json())[0];
+    if (!day) return null;
     const main = [], sides = [];
-    for (const d of p.dishes ?? []) {
-      const r = d.recipe_id ? await get(`/entities/Recipe/${d.recipe_id}`).catch(() => null) : null;
-      const name = r?.name ?? d.label; if (!name) continue;
-      (r?.type === 'Beilage' ? sides : main).push(name);
+    for (const d of [...day.meal_dishes].sort((a, b) => a.position - b.position)) {
+      const name = d.recipe?.name ?? d.label; if (!name) continue;
+      (d.recipe?.type === 'Beilage' ? sides : main).push(name);
     }
+    if (day.notes) (main.length || sides.length ? sides : main).push(day.notes);
     return { main, sides };
-  } catch (e) { console.log('Essensplan nicht lesbar'); return null; }
+  } catch { console.log('Essensplan nicht lesbar'); return null; }
 }
 
 async function location() {

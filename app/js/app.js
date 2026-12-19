@@ -169,9 +169,37 @@ function birthdaysOn(date) {
   });
 }
 
+// Rezeptbilder liegen im privaten Speicher; die Adressen gelten nur befristet und werden pro Sitzung gemerkt.
+const imgUrls = new Map();
+async function imageUrls(paths) {
+  const missing = [...new Set(paths.filter((p) => p && !imgUrls.has(p)))];
+  if (missing.length) {
+    const { data, error } = await sb.storage.from('recipe-images').createSignedUrls(missing, 12 * 3600);
+    if (error) console.error(error);
+    for (const x of data ?? []) if (x.signedUrl) imgUrls.set(x.path, x.signedUrl);
+  }
+}
+const imgUrl = (path) => (path ? imgUrls.get(path) ?? null : null);
+
 async function loadMeals() {
-  try { S.meals = (await fnFetch('meals', { from: addDays(today(), -1), to: addDays(today(), 21) })).days; S.mealError = false; }
-  catch (e) { console.error(e); S.mealError = true; }
+  const { data, error } = await sb.from('meal_days')
+    .select('date,notes,meal_dishes(position,label,recipe:recipes(id,name,type,image_path))')
+    .gte('date', addDays(today(), -1)).lte('date', addDays(today(), 21));
+  if (error) { console.error(error); S.mealError = true; return; }
+  S.mealError = false;
+  S.meals = data.map((d) => {
+    const out = { date: d.date, main: [], sides: [], other: [], notes: d.notes || '', image: null };
+    for (const x of [...d.meal_dishes].sort((a, b) => a.position - b.position)) {
+      const r = x.recipe, name = r?.name ?? x.label;
+      if (!name) continue;
+      if (r?.type === 'Beilage') out.sides.push(name);
+      else if (!r || r.type === 'Hauptspeise') { out.main.push(name); }
+      else out.other.push(name);
+      if (!out.image && r?.image_path && r.type !== 'Beilage') out.image = r.image_path;
+    }
+    return out;
+  });
+  await imageUrls(S.meals.map((m) => m.image));
 }
 const mealOn = (date) => S.meals.find((m) => m.date === date);
 
@@ -269,9 +297,11 @@ function viewHeute() {
 
 function mealText(m) {
   if (!m) return null;
-  const main = m.main.length ? m.main.join(', ') : (m.sides[0] || m.other[0] || '');
+  // Notizen (z. B. "Potatismos" oder "Sushi datenight") ergänzen das Gericht oder ersetzen es, wenn nichts anderes geplant ist
+  const main = m.main.length ? m.main.join(', ') : (m.sides[0] || m.other[0] || m.notes || '');
   const sides = m.main.length ? m.sides : m.sides.slice(1);
-  return { main, sides: sides.join(' · '), other: m.other.join(' · ') };
+  const notes = main === m.notes ? '' : m.notes;
+  return { main, sides: [...sides, ...(notes ? [notes] : [])].join(' · '), other: m.other.join(' · '), image: imgUrl(m.image) };
 }
 function mealCard(date) {
   const L = t(), m = mealText(mealOn(date)), n = mealText(mealOn(addDays(date, 1)));
@@ -281,7 +311,7 @@ function mealCard(date) {
   else if (!m || !m.main) body = `<div class="muted">${L.noMeal}</div>`;
   else body = `<div class="big">${esc(m.main)}</div>${m.sides ? `<div class="small muted">${esc(m.sides)}</div>` : ''}${m.other ? `<div class="small muted">${esc(m.other)}</div>` : ''}`;
   const next = n && n.main ? `<div class="small muted divider">${L.nextMeal}: ${esc(n.main)}${n.sides ? ' · ' + esc(n.sides) : ''}</div>` : '';
-  return `<section class="card tilt"><div class="mealrow"><div class="tile t-meal">${I.meal}</div><div class="mealtext"><div class="label">${esc(title)}</div>${body}</div></div>${next}</section>`;
+  return `<section class="card tilt"><div class="mealrow">${m?.image ? `<img class="mealimg" src="${esc(m.image)}" alt="" loading="lazy">` : `<div class="tile t-meal">${I.meal}</div>`}<div class="mealtext"><div class="label">${esc(title)}</div>${body}</div></div>${next}</section>`;
 }
 
 function weatherCard(date) {
