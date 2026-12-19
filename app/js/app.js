@@ -55,6 +55,7 @@ const I = {
   tabTasks: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>',
   tabFood: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M8 8c0-1.2 1-1.2 1-2.4M12 8c0-1.2 1-1.2 1-2.4M16 8c0-1.2 1-1.2 1-2.4"/></svg>',
   mealBig: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 7c0-1 1-1 1-2M13 7c0-1 1-1 1-2"/></svg>',
+  link: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
   tabCal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   plusBig: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
@@ -578,7 +579,7 @@ const A = {
 let pendingDelete = null;
 // Formulare, die andere Module (z. B. food.js) anmelden: data-form="<name>" → Funktion(form)
 const FORMS = {};
-const food = setupFood({ S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, imageUrls, imgUrl, $dlg });
+const food = setupFood({ S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, imageUrls, imgUrl, fnFetch, $dlg });
 
 function confirmStep(id) {
   if (pendingDelete === id) { pendingDelete = null; return true; }
@@ -764,6 +765,16 @@ let lastLoad = Date.now();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && Date.now() - lastLoad > 5 * 60e3) { lastLoad = Date.now(); S.evRanges = []; loadAll(); } });
 
 // ---------- Start ----------
+// Über "Teilen → AldenIOs" am Handy geöffnet? Dann steht der Link in ?url= oder im Text.
+const shared = (() => {
+  const p = new URLSearchParams(location.search);
+  const raw = [p.get('url'), p.get('text'), p.get('title')].filter(Boolean).join(' ');
+  if (!raw) return null;
+  history.replaceState(null, '', location.pathname + location.hash);
+  return raw.match(/https?:\/\/\S+/)?.[0] ?? null;
+})();
+if (shared) sessionStorage.setItem('tab', 'food');
+
 async function start(session) {
   S.session = session;
   if (!session) { render(); return; }
@@ -776,8 +787,10 @@ async function start(session) {
   if (!localStorage.getItem('lang')) S.lang = S.me.lang || 'de';
   const savedList = sessionStorage.getItem('list');
   S.list = savedList === ALL || listsFor().some((l) => l.id === savedList) ? savedList : ALL;
+  if (shared) S.tab = 'food';
   render();
   await loadAll();
+  if (shared) food.importUrl(shared);
   let timer;
   const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { await loadTasks(); render(); }, 400); };
   sb.channel('aldenios').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, refresh)
