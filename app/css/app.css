@@ -385,3 +385,8 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .recipes .rtools { flex-wrap: nowrap; }
 .recipes .rtools .seg button { padding: 0 12px; }
 .recipes .rtools .primary { white-space: nowrap; }
+/* Einkauf: von Hand eingetragen = Punkt in der Farbe der Person */
+.sown { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); margin-right: -2px; }
+.sown.matti { background: var(--matti); }
+.sown.malin { background: var(--malin); }
+.slegend { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; }
