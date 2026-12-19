@@ -1,6 +1,8 @@
 // AldenIOs – Morgenbriefing per WhatsApp (läuft in GitHub Actions)
 // Gibt absichtlich keine Termine o. Ä. im Log aus, weil Action-Logs sichtbar sein können.
 import { createSign } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { weatherText } from './weather-codes.mjs';
 
 const env = process.env;
@@ -9,32 +11,45 @@ const TZ = 'Europe/Berlin';
 // Versandzeiten (Berliner Zeit):
 //   Mo–Fr: Matti 6:00, Malin 6:30
 //   Sa–So: beide 8:00
-// Die Zeitpläne im Workflow decken Sommer- und Winterzeit ab; das Skript prüft,
-// welcher Zeitpunkt in Berlin gemeint ist, und wählt die passenden Personen aus.
+// GitHub startet geplante Läufe oft verspätet oder lässt einzelne aus. Deshalb läuft der
+// Workflow mehrmals am Morgen; jeder Lauf schickt alle fälligen Briefings, die heute noch
+// nicht verschickt wurden (Merker in SENT_DIR, per Actions-Cache von Lauf zu Lauf weitergereicht).
+// Ist ein Briefing mehr als LATE_HOURS überfällig, wird es nicht mehr nachgeschickt.
 const SLOTS = {
   weekday: { '06:00': ['matti'], '06:30': ['malin'] },
   weekend: { '08:00': ['matti', 'malin'] },
 };
+const LATE_HOURS = 3;
+const SENT_DIR = env.SENT_DIR || '.briefing-sent';
 
-function berlinOffsetHours(now = new Date()) {
-  const berlin = new Date(now.toLocaleString('en-US', { timeZone: TZ }));
-  const utc = new Date(now.toLocaleString('en-US', { timeZone: 'UTC' }));
-  return Math.round((berlin - utc) / 3600000);
+function berlinNow(now = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: TZ, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(now).map((x) => [x.type, x.value]));
+  return { wd: parts.weekday, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+}
+
+const sentFile = (key) => join(SENT_DIR, `${today}-${key}`);
+const alreadySent = (key) => existsSync(sentFile(key));
+function markSent(key) {
+  mkdirSync(SENT_DIR, { recursive: true });
+  writeFileSync(sentFile(key), new Date().toISOString());
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'sent=true\n');
 }
 
 // Liefert die Schlüssel der Personen, die jetzt ihr Briefing bekommen.
 function recipients() {
   if (env.FORCE === 'true') return ['matti', 'malin'];
-  const m = (env.SCHEDULE || '').match(/^(\d+)\s+(\S+)\s/);
-  if (!m) return [];
-  const minute = Number(m[1]);
-  const now = new Date();
-  const offset = berlinOffsetHours(now);
-  const hourUtc = Number(m[2]);
-  const local = `${String(hourUtc + offset).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  const wd = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' }).format(now);
-  const kind = wd === 'Sat' || wd === 'Sun' ? 'weekend' : 'weekday';
-  return SLOTS[kind][local] ?? [];
+  const { wd, minutes } = berlinNow();
+  const slots = SLOTS[wd === 'Sat' || wd === 'Sun' ? 'weekend' : 'weekday'];
+  const due = [];
+  for (const [time, keys] of Object.entries(slots)) {
+    const [h, m] = time.split(':').map(Number);
+    const late = minutes - (h * 60 + m);
+    if (late < 0 || late > LATE_HOURS * 60) continue;
+    for (const k of keys) if (!alreadySent(k) && !due.includes(k)) due.push(k);
+  }
+  return due;
 }
 
 const today = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); // YYYY-MM-DD
@@ -178,7 +193,11 @@ async function send(phone, apikey, text) {
 
 async function main() {
   const who = recipients();
-  if (!who.length) { console.log('Kein Briefing-Zeitpunkt für diesen Lauf – übersprungen.'); return; }
+  if (!who.length) { console.log('Gerade ist kein Briefing fällig – übersprungen.'); return; }
+  if (env.MARK_ONLY === 'true') {
+    for (const k of who) { markSent(k); console.log(`${k}: als heute erledigt markiert (nicht gesendet)`); }
+    return;
+  }
   const token = env.GOOGLE_SERVICE_ACCOUNT ? await googleToken() : null;
   const fam = token ? (await events(token, env.CAL_FAMILIE)).map((e) => ({ ...e, fam: true })) : [];
   const loc = await location();
@@ -199,7 +218,7 @@ async function main() {
     const evs = [...own, ...fam].sort((a, b) => (a.allDay ? '00:00' : a.time).localeCompare(b.allDay ? '00:00' : b.time));
     const ok = await send(p.phone, p.apikey, compose(p.lang, p.key, p.name, evs, tasksFor(p.key, allTasks), w, loc, food ? { main: [...food.main], sides: [...food.sides] } : null));
     console.log(`${p.name}: ${ok ? 'gesendet' : 'FEHLER beim Senden'}`);
-    if (!ok) failed++;
+    if (ok) markSent(p.key); else failed++;
   }
   if (failed) process.exit(1);
 }
