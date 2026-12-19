@@ -146,7 +146,7 @@ async function loadEvents(from, to) {
         for (let d = e.start; d < e.end; d = addDays(d, 1)) list.push({ ...e, date: d, time: '' });
       } else {
         const s = new Date(e.start);
-        list.push({ ...e, date: ymd(s), time: `${pad(s.getHours())}:${pad(s.getMinutes())}` });
+        list.push({ ...e, date: ymd(s), time: `${pad(s.getHours())}:${pad(s.getMinutes())}`, durationMin: Math.round((new Date(e.end) - s) / 60e3) });
       }
     }
     S.evRanges = S.evRanges.filter((r) => !(r.from >= from && r.to <= to));
@@ -249,9 +249,17 @@ function dock() {
 }
 
 const evWho = (e) => (e.bday ? t().birthday : `${e.cal === 'familie' ? t().family : memberName(e.cal)}${e.work ? ' · ' + t().work : ''}`);
+// Termine bearbeiten: Familie, eigener Kalender, beim anderen alles außer dienstlich
+const canEditEv = (e) => !!e.id && !e.bday && !e.task && (e.cal === 'familie' || e.cal === S.me.key || !e.work);
+const evKey = (e) => `${e.cal}|${e.id}`;
+const evAttrs = (e) => (canEditEv(e) ? `data-a="evedit" data-v="${esc(evKey(e))}" role="button" tabindex="0" aria-label="${esc(t().editEvent + ': ' + e.title)}"` : '');
+function findEv(key) {
+  for (const r of [...S.evRanges].reverse()) { const e = r.list.find((x) => evKey(x) === key); if (e) return e; }
+  return null;
+}
 function evRow(e) {
   const time = e.bday ? '' : e.time || t().allDay;
-  return `<div class="evrow"><div class="evicon ib-${esc(e.cal)}">${e.bday ? I.gift : `<span class="d b-${esc(e.cal)}"></span>`}</div>
+  return `<div class="evrow ${canEditEv(e) ? 'evedit' : ''}" ${evAttrs(e)}><div class="evicon ib-${esc(e.cal)}">${e.bday ? I.gift : `<span class="d b-${esc(e.cal)}"></span>`}</div>
     <div class="evtext"><div class="title">${esc(e.title)}</div><div class="small muted">${esc(evWho(e))}</div></div>
     <div class="evtime">${esc(time)}</div></div>`;
 }
@@ -445,7 +453,7 @@ function taskCard(x, withCat = false) {
 
 function evLine(e) {
   if (e.task) return `<div class="we"><span class="d d-task" style="--c:${e.color}"></span><span class="tm small">${esc(t().taskWord)}</span><span class="wtask"><span>${esc(e.title)}</span><span class="tag cat" style="--c:${e.color}">${esc(e.catLabel)}</span></span></div>`;
-  return `<div class="we"><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
+  return `<div class="we ${canEditEv(e) ? 'evedit' : ''}" ${evAttrs(e)}><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
 }
 // Essenszeile im Kalender: Bild (oder Symbol) + Gericht, ein Tipp öffnet „Was gibt es?“
 function mealLine(d) {
@@ -505,16 +513,23 @@ function viewCal() {
     body: '',
   };
 }
-function eventForm(date = today(), inDialog = false) {
-  const L = t();
-  return `<form class="form" data-form="event">
-    <label class="field">${L.fTitle}<input name="title" required maxlength="200"></label>
-    <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label><label class="field">${L.fTime}<input type="time" name="time"></label></div>
-    <div class="cols"><label class="field">${L.fDuration}<select name="durationMin">${[30, 60, 90, 120, 180, 240].map((m) => `<option value="${m}" ${m === 60 ? 'selected' : ''}>${m < 60 ? m + ' ' + L.min : m / 60 + ' ' + L.hours}</option>`).join('')}</select></label>
-    <label class="field">${L.fCal}<select name="cal"><option value="familie" selected>${L.family}</option><option value="me">${L.mine} (${esc(S.me.name)})</option></select></label></div>
-    <label class="checkline"><input type="checkbox" name="work">${L.work}</label>
+function eventForm(date = today(), inDialog = false, ev = null) {
+  const L = t(), cal = ev ? ev.cal : 'familie';
+  // Dauer des Termins vorauswählen; ungewöhnliche Dauer als eigene Auswahl
+  const durs = [30, 60, 90, 120, 180, 240], dur = ev?.durationMin || 60;
+  if (!durs.includes(dur) && dur > 0) durs.push(dur), durs.sort((a, b) => a - b);
+  const durLabel = (m) => (m < 60 ? m + ' ' + L.min : m % 60 ? `${Math.floor(m / 60)} ${L.hours} ${m % 60} ${L.min}` : m / 60 + ' ' + L.hours);
+  const cals = [['familie', L.family], [S.me.key, `${L.mine} (${S.me.name})`]];
+  if (ev && cal !== 'familie' && cal !== S.me.key) cals.push([cal, memberName(cal)]);
+  return `<form class="form" data-form="event" ${ev ? `data-id="${esc(ev.id)}" data-cal="${esc(ev.cal)}" data-days="${ev.allDay ? Math.round((parse(ev.end) - parse(ev.start)) / 864e5) : 1}"` : ''}>
+    <label class="field">${L.fTitle}<input name="title" required maxlength="200" value="${esc(ev?.title ?? '')}"></label>
+    <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label><label class="field">${L.fTime}<input type="time" name="time" value="${esc(ev?.time ?? '')}"></label></div>
+    <div class="cols"><label class="field">${L.fDuration}<select name="durationMin">${durs.map((m) => `<option value="${m}" ${m === dur ? 'selected' : ''}>${durLabel(m)}</option>`).join('')}</select></label>
+    <label class="field">${L.fCal}<select name="cal" ${ev?.recurring ? 'disabled' : ''}>${cals.map(([k, n]) => `<option value="${esc(k)}" ${k === cal ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
+    <label class="checkline"><input type="checkbox" name="work" ${ev?.work ? 'checked' : ''}>${L.work}</label>
     <div class="small muted">${L.allDay}: ${L.fTime} ${S.lang === 'sv' ? 'tom' : 'leer lassen'}.</div>
-    ${inDialog ? `<div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>` : `<button class="primary" type="submit">${L.save}</button>`}
+    ${ev?.recurring ? `<div class="small muted">${L.recurringNote}</div>` : ''}
+    ${inDialog ? `<div class="btnrow">${ev ? `<button type="button" class="danger left" data-a="evdel" data-v="${esc(evKey(ev))}">${L.delete}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>` : `<button class="primary" type="submit">${L.save}</button>`}
     <div class="small muted">${L.syncNote}</div>
   </form>`;
 }
@@ -565,6 +580,16 @@ const A = {
     $dlg.close(); f.date.value = d; f.title.focus(); f.scrollIntoView({ behavior: 'smooth', block: 'center' });
   },
   evnew: (d) => openDialog(`<h2>${t().addEvent}</h2>${eventForm(d || today(), true)}`),
+  evedit: (key) => { const e = findEv(key); if (!e) return; openDialog(`<h2>${t().editEvent}</h2>${eventForm(e.allDay ? e.start : e.date, true, e)}`); },
+  evdel: async (key, el) => {
+    const e = findEv(key); if (!e) return;
+    if (!confirmStep(key)) { el.textContent = t().deleteConfirm; return; }
+    el.disabled = true;
+    try {
+      await fnFetch('calendar', { cal: e.cal, id: e.id }, { method: 'DELETE' });
+      $dlg.close(); toast(t().eventDeleted); await reloadEvents();
+    } catch (err) { el.disabled = false; fail(err); }
+  },
   list: (v) => { S.list = v; sessionStorage.setItem('list', v); render(); },
   sort: (v) => { S.sort = v; localStorage.setItem('sort', v); render(); },
   toggle: (id) => toggleTask(id),
@@ -596,6 +621,7 @@ function confirmStep(id) {
   if (pendingDelete === id) { pendingDelete = null; return true; }
   pendingDelete = id; const b = $dlg.querySelector('[data-a="deltask"]'); if (b) b.textContent = t().deleteConfirm; return false;
 }
+async function reloadEvents() { S.evRanges = []; await Promise.all([loadCal(), loadEvents(today(), addDays(today(), 6))]); render(); }
 async function loadCal() {
   if (S.calView === 'month') { const { start, end } = monthGrid(); return Promise.all([loadEvents(start, end), loadMeals(start, end)]); }
   const s = addDays(mondayOf(today()), S.weekOffset * 7); await Promise.all([loadEvents(s, addDays(s, 6)), loadMeals(s, addDays(s, 6))]);
@@ -745,11 +771,14 @@ document.addEventListener('submit', async (ev) => {
     else if (kind === 'task') { await saveTask(form); $dlg.close(); await loadTasks(); toast(t().saved); }
     else if (kind === 'move') { await saveMove(form); $dlg.close(); await loadTasks(); toast(t().saved); }
     else if (kind === 'event') {
-      const fd = new FormData(form);
-      await fnFetch('calendar', null, { method: 'POST', body: JSON.stringify({ title: fd.get('title'), date: fd.get('date'), time: fd.get('time') || null, durationMin: Number(fd.get('durationMin')), cal: fd.get('cal') === 'familie' ? 'familie' : S.me.key, work: fd.get('work') === 'on', allDay: !fd.get('time') }) });
-      S.evRanges = []; toast(t().eventSaved); form.reset();
+      const fd = new FormData(form), id = form.dataset.id || null;
+      const cal = form.cal.disabled ? form.dataset.cal : fd.get('cal');
+      const body = { title: fd.get('title'), date: fd.get('date'), time: fd.get('time') || null, durationMin: Number(fd.get('durationMin')), cal: cal === 'familie' ? 'familie' : cal, work: fd.get('work') === 'on', allDay: !fd.get('time'), days: Number(form.dataset.days) || 1 };
+      if (id) await fnFetch('calendar', null, { method: 'PATCH', body: JSON.stringify({ ...body, id, fromCal: form.dataset.cal }) });
+      else await fnFetch('calendar', null, { method: 'POST', body: JSON.stringify(body) });
+      toast(id ? t().saved : t().eventSaved); if (!id) form.reset();
       if ($dlg.contains(form)) $dlg.close();
-      await Promise.all([loadCal(), loadEvents(today(), addDays(today(), 6))]);
+      await reloadEvents();
     } else if (kind === 'place') {
       const q = new FormData(form).get('q');
       const j = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=6&language=${S.lang}&name=${encodeURIComponent(q)}`)).json();
