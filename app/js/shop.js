@@ -5,9 +5,8 @@ import { makeDict, unitIn } from './words.js';
 const ST = {
   de: {
     shop: 'Einkauf', openWord: 'offen', addPh: 'Eintrag hinzufügen, z. B. „2 l Milch“', add: 'Hinzufügen',
-    fromPlan: 'Aus dem Essensplan', fromPlanTitle: 'Einkauf aus dem Essensplan', from: 'Von', to: 'Bis',
-    fromPlanHint: 'Alle Zutaten der geplanten Rezepte kommen auf die Liste. Gleiche Zutaten werden zusammengezählt, der Grundvorrat bleibt weg. Eigene Einträge bleiben erhalten.',
-    build: 'Liste erstellen', built: (n) => `${n} Zutaten aus dem Essensplan`, nothingPlanned: 'In diesem Zeitraum sind keine Rezepte mit Zutaten geplant.',
+    daysLabel: 'Nur diese Tage einkaufen:', refresh: 'Aktualisieren', prevWeek: 'Vorige Woche', nextWeek: 'Nächste Woche', progress: (d, n) => `${d} von ${n} erledigt`, planned: 'Essen geplant',
+    built: (n) => `${n} Zutaten aus dem Essensplan`,
     empty: 'Die Liste ist leer.', inCart: 'Im Wagen', clearDone: 'Abgehakte löschen', other: 'Sonstiges',
     item: 'Eintrag', category: 'Bereich im Laden', pantry: 'Haben wir immer da (Grundvorrat)', pantryHint: 'Kommt dann nicht mehr automatisch auf die Liste.',
     pantryTitle: 'Grundvorrat', pantryNone: 'Noch nichts im Grundvorrat.', pantryRemove: 'Aus dem Grundvorrat nehmen',
@@ -19,9 +18,8 @@ const ST = {
   },
   sv: {
     shop: 'Inköp', openWord: 'kvar', addPh: 'Lägg till, t.ex. ”2 l mjölk”', add: 'Lägg till',
-    fromPlan: 'Från matplanen', fromPlanTitle: 'Inköp från matplanen', from: 'Från', to: 'Till',
-    fromPlanHint: 'Alla ingredienser i de planerade recepten hamnar på listan. Samma ingredienser räknas ihop, basvarorna hoppas över. Egna poster ligger kvar.',
-    build: 'Skapa lista', built: (n) => `${n} ingredienser från matplanen`, nothingPlanned: 'Inga recept med ingredienser är planerade under perioden.',
+    daysLabel: 'Handla bara för dessa dagar:', refresh: 'Uppdatera', prevWeek: 'Förra veckan', nextWeek: 'Nästa vecka', progress: (d, n) => `${d} av ${n} klart`, planned: 'Mat planerad',
+    built: (n) => `${n} ingredienser från matplanen`,
     empty: 'Listan är tom.', inCart: 'I vagnen', clearDone: 'Ta bort avbockade', other: 'Övrigt',
     item: 'Post', category: 'Avdelning i butiken', pantry: 'Har vi alltid hemma (basvara)', pantryHint: 'Hamnar då inte längre automatiskt på listan.',
     pantryTitle: 'Basvaror', pantryNone: 'Inga basvaror än.', pantryRemove: 'Ta bort från basvaror',
@@ -59,7 +57,7 @@ const normUnit = (u) => { const v = normName(u); return UNIT_ALIAS[v] ?? v; };
 export function setupShop(ctx, food) {
   const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, addDays, $dlg } = ctx;
   const L = () => ST[S.lang] ?? ST.de;
-  const SH = (S.shop = { items: [], wishes: [], pantry: [], cats: {}, words: [], loaded: false, error: false });
+  const SH = (S.shop = { items: [], wishes: [], pantry: [], cats: {}, words: [], days: [], week: 0, loaded: false, error: false });
   let dict = makeDict();
   const keyOf = (name) => dict.keyOf(name);
   const nameOf = (name) => dict.display(name, S.lang);
@@ -68,7 +66,7 @@ export function setupShop(ctx, food) {
     const [it, w, st] = await Promise.all([
       sb.from('shopping_items').select('*').order('created_at'),
       sb.from('wishes').select('*').eq('done', false).order('created_at', { ascending: false }),
-      sb.from('settings').select('*').in('key', ['shop_pantry', 'shop_categories', 'shop_words']),
+      sb.from('settings').select('*').in('key', ['shop_pantry', 'shop_categories', 'shop_words', 'shop_days']),
     ]);
     if (it.error || w.error) { console.error(it.error || w.error); SH.error = true; return; }
     SH.error = false; SH.loaded = true; SH.items = it.data; SH.wishes = w.data;
@@ -76,6 +74,7 @@ export function setupShop(ctx, food) {
       if (x.key === 'shop_pantry') SH.pantry = Array.isArray(x.value) ? x.value : [];
       if (x.key === 'shop_categories') SH.cats = x.value && typeof x.value === 'object' ? x.value : {};
       if (x.key === 'shop_words') SH.words = Array.isArray(x.value) ? x.value : [];
+      if (x.key === 'shop_days') SH.days = Array.isArray(x.value) ? x.value.filter((d) => d >= today()) : [];
     }
     dict = makeDict(SH.words);
   }
@@ -131,7 +130,9 @@ export function setupShop(ctx, food) {
       head: `<div class="hmain"><div><div class="hsub">${open} ${esc(l.openWord)}</div><h1>${esc(l.shop)}</h1></div></div>${food.foodSeg()}`,
       lift: `<form class="sadd card" data-form="shopadd"><input name="q" class="sinput" placeholder="${esc(l.addPh)}" aria-label="${esc(l.addPh)}" autocomplete="off" maxlength="120"><button class="primary" type="submit" aria-label="${esc(l.add)}">${ctx.I.plus}</button></form>`,
       body: `<section class="shop">
-        <div class="toolbar"><button class="secondary" data-a="splan">${ctx.I.tabCal}${esc(l.fromPlan)}</button><button class="link" data-a="spantry">${esc(l.pantryTitle)} (${SH.pantry.length})</button></div>
+        ${daysHtml()}
+        ${progressHtml()}
+        <div class="toolbar"><button class="secondary" data-a="srefresh">${ctx.I.tabCal}${esc(l.refresh)}</button><button class="link" data-a="spantry">${esc(l.pantryTitle)} (${SH.pantry.length})</button></div>
         <div id="slist" class="slist">${listHtml()}</div>
       </section>`,
     };
@@ -150,18 +151,37 @@ export function setupShop(ctx, food) {
     document.querySelector('.sinput')?.focus();
   };
 
-  // Liste aus dem Essensplan: Zutaten der Rezepte im Zeitraum, zusammengezählt, ohne Grundvorrat
-  function planDialog() {
-    const l = L(), d0 = today();
-    openDialog(`<h2>${esc(l.fromPlanTitle)}</h2><form class="form" data-form="shopplan">
-      <p class="small muted" style="margin:0">${esc(l.fromPlanHint)}</p>
-      <div class="cols"><label class="field">${esc(l.from)}<input type="date" name="from" required value="${d0}"></label><label class="field">${esc(l.to)}<input type="date" name="to" required value="${addDays(d0, 6)}"></label></div>
-      <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${esc(l.cancel)}</button><button class="primary" type="submit">${esc(l.build)}</button></div></form>`);
+  // Tage für den Einkauf: angewählte Tage bringen ihre Zutaten auf die Liste
+  const weekStart = () => addDays(today(), 7 * SH.week);
+  function daysHtml() {
+    const l = L(), loc = ctx.t().locale, d0 = weekStart();
+    const days = Array.from({ length: 7 }, (_, i) => addDays(d0, i));
+    const f = (d, o) => new Date(`${d}T12:00:00`).toLocaleDateString(loc, o);
+    return `<div class="sdayshead"><span class="small muted">${esc(l.daysLabel)}</span>
+      <span class="sweek"><button class="iconbtn" data-a="sweek" data-v="-1" ${SH.week <= 0 ? 'disabled' : ''} aria-label="${esc(l.prevWeek)}">‹</button><span class="small">${esc(f(days[0], { day: 'numeric', month: 'short' }))} – ${esc(f(days[6], { day: 'numeric', month: 'short' }))}</span><button class="iconbtn" data-a="sweek" data-v="1" aria-label="${esc(l.nextWeek)}">›</button></span></div>
+      <div class="sdays">${days.map((d) => {
+        const on = SH.days.includes(d), m = ctx.mealOn(d), has = !!m?.dishes?.length;
+        const title = has ? m.dishes.map((x) => x.name).join(', ') : '';
+        return `<button class="sday ${on ? 'on' : ''}" data-a="sday" data-v="${d}" aria-pressed="${on}" title="${esc(title)}"><span class="sdw">${esc(f(d, { weekday: 'short' }).replace('.', ''))}</span><b>${esc(f(d, { day: 'numeric' }).replace('.', ''))}</b><span class="sdm">${esc(f(d, { month: 'short' }).replace('.', ''))}</span><i class="${has ? 'dot' : ''}" ${has ? `aria-label="${esc(l.planned)}"` : ''}></i></button>`;
+      }).join('')}</div>`;
   }
-  FORMS.shopplan = async (form) => {
-    const fd = new FormData(form), from = String(fd.get('from')), to = String(fd.get('to'));
-    const { data, error } = await sb.from('meal_dishes').select('recipe:recipes(ingredients)').gte('date', from).lte('date', to).not('recipe_id', 'is', null);
-    if (error) throw error;
+  function progressHtml() {
+    const g = groupItems(SH.items), n = g.length, d = g.filter((x) => x.checked).length;
+    if (!n) return '';
+    return `<div class="sprog"><div class="small muted"><span>${esc(L().progress(d, n))}</span><span>${Math.round((100 * d) / n)} %</span></div><div class="bar"><span style="width:${(100 * d) / n}%"></span></div></div>`;
+  }
+  let building = null;
+  async function rebuildPlan() {
+    // Nacheinander, falls schnell mehrere Tage angetippt werden
+    const run = (building ?? Promise.resolve()).then(() => buildFromDays([...SH.days]));
+    building = run.catch(() => {}); return run;
+  }
+  async function buildFromDays(dates) {
+    let data = [];
+    if (dates.length) {
+      const r = await sb.from('meal_dishes').select('date,recipe:recipes(ingredients)').in('date', dates).not('recipe_id', 'is', null);
+      if (r.error) throw r.error; data = r.data;
+    }
     const pantry = pantryKeys();
     const sum = new Map();
     for (const d of data) for (const i of d.recipe?.ingredients ?? []) {
@@ -172,7 +192,6 @@ export function setupShop(ctx, food) {
       if (v != null) { cur.nums += v; cur.any = true; } else if (i.amount) cur.texts.push(i.amount);
       sum.set(key, cur);
     }
-    if (!sum.size) { toast(L().nothingPlanned); return; }
     const loc = ctx.t().locale;
     const rows = [...sum.entries()].map(([key, x]) => ({
       key, name: x.name, unit: x.unit,
@@ -182,10 +201,13 @@ export function setupShop(ctx, food) {
     const old = SH.items.filter((x) => x.source === 'plan');
     const wasChecked = new Set(old.filter((x) => x.checked).map((x) => `${keyOf(x.name)}|${normUnit(x.unit)}`));
     if (old.length) { const { error: e1 } = await sb.from('shopping_items').delete().in('id', old.map((x) => x.id)); if (e1) throw e1; }
-    const { error: e2 } = await sb.from('shopping_items').insert(rows.map((r) => ({ name: r.name, amount: r.amount, unit: r.unit, source: 'plan', checked: wasChecked.has(r.key), created_by: S.me.key })));
-    if (e2) throw e2;
-    $dlg.close(); await loadShop(); toast(L().built(rows.length)); render();
-  };
+    if (rows.length) {
+      const { error: e2 } = await sb.from('shopping_items').insert(rows.map((r) => ({ name: r.name, amount: r.amount, unit: r.unit, source: 'plan', checked: wasChecked.has(r.key), created_by: S.me.key })));
+      if (e2) throw e2;
+    }
+    await loadShop(); render();
+  }
+  ctx.onMealSaved = (date) => { if (SH.loaded && SH.days.includes(date)) rebuildPlan().catch(fail); };
 
   function itemDialog(v) {
     const ids = String(v).split(','), xs = ids.map((id) => SH.items.find((k) => k.id === id)).filter(Boolean); if (!xs.length) return;
@@ -295,7 +317,18 @@ export function setupShop(ctx, food) {
       const { error } = await sb.from('shopping_items').delete().in('id', ids); if (error) return fail(error);
       SH.items = SH.items.filter((x) => !x.checked); render();
     },
-    splan: () => planDialog(),
+    sday: async (d) => {
+      SH.days = SH.days.includes(d) ? SH.days.filter((x) => x !== d) : [...SH.days, d].sort();
+      render();
+      await saveSetting('shop_days', SH.days);
+      await rebuildPlan();
+    },
+    sweek: async (v) => {
+      SH.week = Math.max(0, SH.week + Number(v)); const d0 = weekStart();
+      if (!ctx.mealOn(d0) || !ctx.mealOn(addDays(d0, 6))) await ctx.loadMeals(d0, addDays(d0, 6));
+      render();
+    },
+    srefresh: async () => { await ctx.loadMeals(weekStart(), addDays(weekStart(), 6)); await rebuildPlan(); toast(L().built(SH.items.filter((x) => x.source === 'plan').length)); },
     spantry: () => pantryDialog(),
     sunpantry: async (i) => { SH.pantry = SH.pantry.filter((_, k) => k !== Number(i)); await saveSetting('shop_pantry', SH.pantry); pantryDialog(); render(); },
     wcal: (id) => { const w = SH.wishes.find((k) => k.id === id); if (w) wishDayDialog(w); },
