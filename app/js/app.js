@@ -2,6 +2,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION } from './config.js';
 import { T, WEATHER } from './i18n.js';
+import { setupFood } from './food.js';
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
@@ -12,7 +13,7 @@ const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 const S = {
   session: null, me: null, members: [], lang: localStorage.getItem('lang') || 'de',
   // Tab und Liste bleiben beim Neuladen erhalten (sessionStorage: gilt nur für dieses Fenster)
-  tab: ['heute', 'tasks', 'cal'].includes(sessionStorage.getItem('tab')) ? sessionStorage.getItem('tab') : 'heute', day: 0, weekOffset: 0, monthOffset: 0, calView: localStorage.getItem('calView') === 'month' ? 'month' : 'week', list: null, sort: localStorage.getItem('sort') || 'urg',
+  tab: ['heute', 'tasks', 'cal', 'food'].includes(sessionStorage.getItem('tab')) ? sessionStorage.getItem('tab') : 'heute', day: 0, weekOffset: 0, monthOffset: 0, calView: localStorage.getItem('calView') === 'month' ? 'month' : 'week', list: null, sort: localStorage.getItem('sort') || 'urg',
   tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION,
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
 };
@@ -52,6 +53,8 @@ const I = {
   gift: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M4 14h16M12 10v10M12 10c-2-4-6-3-5 0M12 10c2-4 6-3 5 0"/></svg>',
   tabHome: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
   tabTasks: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>',
+  tabFood: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18a9 9 0 0 1-18 0z"/><path d="M8 8c0-1.2 1-1.2 1-2.4M12 8c0-1.2 1-1.2 1-2.4M16 8c0-1.2 1-1.2 1-2.4"/></svg>',
+  mealBig: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 7c0-1 1-1 1-2M13 7c0-1 1-1 1-2"/></svg>',
   tabCal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   plusBig: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
@@ -221,7 +224,7 @@ async function loadBirthdays() {
 
 async function loadAll() {
   const from = today(), to = addDays(from, 6);
-  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), S.tab === 'cal' ? loadCal() : null]);
+  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), S.tab === 'cal' ? loadCal() : null, S.tab === 'food' ? food.loadFood() : null]);
   render();
 }
 
@@ -233,9 +236,9 @@ function topbar() {
       <button class="avatar ${esc(S.me.key)}" data-a="account" aria-label="${esc(t().account)}: ${esc(S.me.name)}">${esc(S.me.name[0])}</button>
     </div></div>`;
 }
-// Leiste unten: Heute, Aufgaben, Kalender und „+“
+// Leiste unten: Heute, Aufgaben, Kalender, Essen und „+“
 function dock() {
-  const tabs = [['heute', I.tabHome], ['tasks', I.tabTasks], ['cal', I.tabCal]];
+  const tabs = [['heute', I.tabHome], ['tasks', I.tabTasks], ['cal', I.tabCal], ['food', I.tabFood]];
   return `<nav class="dock glass" aria-label="${esc(t().nav)}">${tabs.map(([k, ic]) => `<button data-a="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}" ${S.tab === k ? 'aria-current="page"' : ''} aria-label="${esc(t()[k])}">${ic}<span>${esc(t()[k])}</span></button>`).join('')}
     <button class="dock-add" data-a="add" aria-label="${esc(t().add)}">${I.plusBig}</button></nav>`;
 }
@@ -514,7 +517,7 @@ function render() {
     return;
   }
   if (!S.me) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().noAccess}</p><button class="secondary" data-a="logout">${t().logout}</button></div></div>`; return; }
-  const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : viewHeute();
+  const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : S.tab === 'food' ? food.viewFood() : viewHeute();
   const y = window.scrollY;
   $app.innerHTML = `<header class="hero"><div class="hin">${topbar()}${v.head}</div></header>
     <main class="wrap"><div class="lift">${v.lift}</div>${v.body}</main>${dock()}`;
@@ -527,8 +530,8 @@ const A = {
   logout: async () => { await sb.auth.signOut(); location.reload(); },
   account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
-  tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } },
-  add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
+  tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food' && !S.food.loaded) { await food.loadFood(); render(); } },
+  add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : S.tab === 'food' ? food.addFood() : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
   day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
   calnav: async (v) => {
     const k = S.calView === 'month' ? 'monthOffset' : 'weekOffset';
@@ -573,6 +576,10 @@ const A = {
   placereset: () => A.pickplace(JSON.stringify(DEFAULT_LOCATION)),
 };
 let pendingDelete = null;
+// Formulare, die andere Module (z. B. food.js) anmelden: data-form="<name>" → Funktion(form)
+const FORMS = {};
+const food = setupFood({ S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, imageUrls, imgUrl, $dlg });
+
 function confirmStep(id) {
   if (pendingDelete === id) { pendingDelete = null; return true; }
   pendingDelete = id; const b = $dlg.querySelector('[data-a="deltask"]'); if (b) b.textContent = t().deleteConfirm; return false;
@@ -722,7 +729,8 @@ document.addEventListener('submit', async (ev) => {
   const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
   try {
     const kind = form.dataset.form;
-    if (kind === 'task') { await saveTask(form); $dlg.close(); await loadTasks(); toast(t().saved); }
+    if (FORMS[kind]) { await FORMS[kind](form); }
+    else if (kind === 'task') { await saveTask(form); $dlg.close(); await loadTasks(); toast(t().saved); }
     else if (kind === 'move') { await saveMove(form); $dlg.close(); await loadTasks(); toast(t().saved); }
     else if (kind === 'event') {
       const fd = new FormData(form);
