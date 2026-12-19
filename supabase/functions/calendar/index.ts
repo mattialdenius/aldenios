@@ -4,7 +4,7 @@ import { calendars, cors, googleToken, json, memberKey } from "../_shared/common
 const TZ = "Europe/Berlin";
 const WORK_TAG = "aldenios_work";
 
-type Ev = { id: string; cal: string; title: string; start: string; end: string; allDay: boolean; work: boolean };
+type Ev = { id: string; cal: string; title: string; start: string; end: string; allDay: boolean; work: boolean; recurring: boolean };
 
 async function listEvents(from: string, to: string): Promise<Ev[]> {
   const token = await googleToken();
@@ -31,43 +31,98 @@ async function listEvents(from: string, to: string): Promise<Ev[]> {
         end: e.end?.dateTime ?? e.end?.date,
         allDay,
         work: e.extendedProperties?.private?.[WORK_TAG] === "1",
+        recurring: !!e.recurringEventId,
       });
     }
   }));
   return all.sort((a, b) => a.start.localeCompare(b.start));
 }
 
-async function createEvent(me: string, body: any) {
-  const cals = calendars();
-  const cal = body.cal === "familie" ? "familie" : me;
-  if (!cals[cal]) throw new Error("Kalender nicht eingerichtet: " + cal);
-  if (!body.title || !body.date) throw new Error("Titel und Datum fehlen");
-  const ev: any = { summary: String(body.title).slice(0, 200) };
-  if (body.work) ev.extendedProperties = { private: { [WORK_TAG]: "1" } };
+// Start/Ende im Google-Format aus Datum, Uhrzeit und Dauer
+function timing(body: any) {
   if (body.allDay || !body.time) {
     const d = new Date(body.date + "T12:00:00Z");
-    d.setUTCDate(d.getUTCDate() + 1);
-    ev.start = { date: body.date };
-    ev.end = { date: d.toISOString().slice(0, 10) };
-  } else {
-    const mins = Math.max(5, Math.min(24 * 60, Number(body.durationMin) || 60));
-    const [h, m] = String(body.time).split(":").map(Number);
-    const endTotal = h * 60 + m + mins;
-    const endDate = new Date(body.date + "T12:00:00Z");
-    endDate.setUTCDate(endDate.getUTCDate() + Math.floor(endTotal / 1440));
-    const eh = String(Math.floor((endTotal % 1440) / 60)).padStart(2, "0");
-    const em = String(endTotal % 60).padStart(2, "0");
-    ev.start = { dateTime: `${body.date}T${body.time}:00`, timeZone: TZ };
-    ev.end = { dateTime: `${endDate.toISOString().slice(0, 10)}T${eh}:${em}:00`, timeZone: TZ };
+    // mehrtägige ganztägige Termine behalten ihre Länge
+    d.setUTCDate(d.getUTCDate() + Math.max(1, Math.min(366, Math.round(Number(body.days) || 1))));
+    return { start: { date: body.date, dateTime: null }, end: { date: d.toISOString().slice(0, 10), dateTime: null } };
   }
-  const token = await googleToken();
-  const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cals[cal])}/events`, {
-    method: "POST",
+  const mins = Math.max(5, Math.min(24 * 60, Number(body.durationMin) || 60));
+  const [h, m] = String(body.time).split(":").map(Number);
+  const endTotal = h * 60 + m + mins;
+  const endDate = new Date(body.date + "T12:00:00Z");
+  endDate.setUTCDate(endDate.getUTCDate() + Math.floor(endTotal / 1440));
+  const eh = String(Math.floor((endTotal % 1440) / 60)).padStart(2, "0");
+  const em = String(endTotal % 60).padStart(2, "0");
+  return {
+    start: { dateTime: `${body.date}T${body.time}:00`, timeZone: TZ, date: null },
+    end: { dateTime: `${endDate.toISOString().slice(0, 10)}T${eh}:${em}:00`, timeZone: TZ, date: null },
+  };
+}
+
+function eventBody(body: any) {
+  if (!body.title || !/^\d{4}-\d{2}-\d{2}$/.test(String(body.date))) throw new Error("Titel und Datum fehlen");
+  if (body.time && !/^\d{2}:\d{2}$/.test(String(body.time))) throw new Error("Uhrzeit ungültig");
+  return {
+    summary: String(body.title).slice(0, 200),
+    extendedProperties: { private: { [WORK_TAG]: body.work ? "1" : "0" } },
+    ...timing(body),
+  };
+}
+
+// Kalender, in den jemand schreiben darf: Familie und der eigene
+function targetCal(me: string, cal: string) {
+  const cals = calendars();
+  const key = cal === "familie" ? "familie" : me;
+  if (!cals[key]) throw new Error("Kalender nicht eingerichtet: " + key);
+  return key;
+}
+
+// Bearbeiten/Löschen: Familie, eigener Kalender, beim anderen nur private Termine
+async function editableCal(me: string, cal: string, id: string, token: string) {
+  const cals = calendars();
+  if (!cals[cal]) throw new Error("Kalender nicht eingerichtet: " + cal);
+  const r = await gcal("GET", cals[cal], id, token);
+  if (!r.ok) throw new Error("Termin nicht gefunden");
+  const ev = await r.json();
+  if (cal !== "familie" && cal !== me && ev.extendedProperties?.private?.[WORK_TAG] === "1") throw new Error("Kein Zugriff");
+  return ev;
+}
+
+function gcal(method: string, calId: string, id: string, token: string, body?: unknown, suffix = "") {
+  return fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calId)}/events${id ? "/" + encodeURIComponent(id) : ""}${suffix}`, {
+    method,
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify(ev),
+    body: body ? JSON.stringify(body) : undefined,
   });
+}
+async function check(r: Response) {
   if (!r.ok) throw new Error("Google Kalender: " + r.status + " " + (await r.text()).slice(0, 200));
-  return await r.json();
+  return r.status === 204 ? {} : await r.json();
+}
+
+async function createEvent(me: string, body: any) {
+  const cal = targetCal(me, body.cal);
+  const ev: any = eventBody(body);
+  if (!body.work) delete ev.extendedProperties;
+  for (const k of ["start", "end"]) for (const f of ["date", "dateTime"]) if (ev[k][f] === null) delete ev[k][f];
+  return check(await gcal("POST", calendars()[cal], "", await googleToken(), ev));
+}
+
+async function updateEvent(me: string, body: any) {
+  const id = String(body.id || ""), from = String(body.fromCal || "");
+  if (!id) throw new Error("Termin-ID fehlt");
+  const token = await googleToken(), cals = calendars();
+  await editableCal(me, from, id, token);
+  // Wiederholungstermine: nur dieser eine Termin wird geändert; in einen anderen Kalender verschieben geht dort nicht
+  const to = body.cal === from ? from : targetCal(me, body.cal);
+  if (to !== from) await check(await gcal("POST", cals[from], id, token, undefined, `/move?destination=${encodeURIComponent(cals[to])}`));
+  return check(await gcal("PATCH", cals[to], id, token, eventBody(body)));
+}
+
+async function deleteEvent(me: string, cal: string, id: string) {
+  const token = await googleToken();
+  await editableCal(me, cal, id, token);
+  return check(await gcal("DELETE", calendars()[cal], id, token));
 }
 
 Deno.serve(async (req) => {
@@ -84,6 +139,15 @@ Deno.serve(async (req) => {
     if (req.method === "POST") {
       const ev = await createEvent(me, await req.json());
       return json({ ok: true, id: ev.id });
+    }
+    if (req.method === "PATCH") {
+      const ev = await updateEvent(me, await req.json());
+      return json({ ok: true, id: ev.id });
+    }
+    if (req.method === "DELETE") {
+      const u = new URL(req.url);
+      await deleteEvent(me, u.searchParams.get("cal") ?? "", u.searchParams.get("id") ?? "");
+      return json({ ok: true });
     }
     return json({ error: "Methode nicht erlaubt" }, 405);
   } catch (e) {
