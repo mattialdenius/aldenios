@@ -37,6 +37,27 @@ function markSent(key) {
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'sent=true\n');
 }
 
+// Wächter: Ist ein Briefing 45 Minuten nach seiner Zeit noch nicht raus, schlägt der Lauf
+// einmal am Tag fehl. GitHub schickt dann eine E-Mail über den fehlgeschlagenen Lauf.
+const ALERT_AFTER_MIN = 45;
+const hasWhatsApp = (k) => Boolean(env[`${k.toUpperCase()}_PHONE`] && env[`${k.toUpperCase()}_CALLMEBOT_KEY`]);
+function watchdog() {
+  if (env.FORCE === 'true' || env.MARK_ONLY === 'true' || env.DRY_RUN === '1') return;
+  if (alreadySent('alert')) return;
+  const { wd, minutes } = berlinNow();
+  const slots = SLOTS[wd === 'Sat' || wd === 'Sun' ? 'weekend' : 'weekday'];
+  const missing = [];
+  for (const [time, keys] of Object.entries(slots)) {
+    const [h, m] = time.split(':').map(Number);
+    if (minutes - (h * 60 + m) < ALERT_AFTER_MIN) continue;
+    for (const k of keys) if (hasWhatsApp(k) && !alreadySent(k) && !missing.includes(k)) missing.push(k);
+  }
+  if (!missing.length) return;
+  markSent('alert');
+  console.error(`ACHTUNG: Briefing heute noch nicht verschickt für: ${missing.join(', ')}`);
+  process.exitCode = 1;
+}
+
 // Liefert die Schlüssel der Personen, die jetzt ihr Briefing bekommen.
 function recipients() {
   if (env.FORCE === 'true') return ['matti', 'malin'];
@@ -193,7 +214,7 @@ async function send(phone, apikey, text) {
 
 async function main() {
   const who = recipients();
-  if (!who.length) { console.log('Gerade ist kein Briefing fällig – übersprungen.'); return; }
+  if (!who.length) { console.log('Gerade ist kein Briefing fällig – übersprungen.'); watchdog(); return; }
   if (env.MARK_ONLY === 'true') {
     for (const k of who) { markSent(k); console.log(`${k}: als heute erledigt markiert (nicht gesendet)`); }
     return;
@@ -220,6 +241,7 @@ async function main() {
     console.log(`${p.name}: ${ok ? 'gesendet' : 'FEHLER beim Senden'}`);
     if (ok) markSent(p.key); else failed++;
   }
+  watchdog();
   if (failed) process.exit(1);
 }
 
