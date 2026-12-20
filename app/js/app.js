@@ -1,6 +1,6 @@
 // AldenIOs – Familien-Dashboard
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION, DEFAULT_PLACES } from './config.js';
 import { T, WEATHER } from './i18n.js';
 import { setupFood } from './food.js';
 import { setupShop } from './shop.js';
@@ -15,7 +15,7 @@ const S = {
   session: null, me: null, members: [], lang: localStorage.getItem('lang') || 'de',
   // Tab und Liste bleiben beim Neuladen erhalten (sessionStorage: gilt nur für dieses Fenster)
   tab: ['heute', 'tasks', 'cal', 'food'].includes(sessionStorage.getItem('tab')) ? sessionStorage.getItem('tab') : 'heute', day: 0, weekOffset: 0, monthOffset: 0, calView: localStorage.getItem('calView') === 'month' ? 'month' : 'week', list: null, sort: localStorage.getItem('sort') || 'urg',
-  tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION,
+  tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION, places: DEFAULT_PLACES,
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
 };
 const t = () => T[S.lang];
@@ -213,8 +213,11 @@ async function loadMeals(from = addDays(today(), -1), to = addDays(today(), 21))
 const mealOn = (date) => S.meals.find((m) => m.date === date);
 
 async function loadSettings() {
-  const { data } = await sb.from('settings').select('*').eq('key', 'weather_location').maybeSingle();
-  if (data?.value) S.location = data.value;
+  const { data } = await sb.from('settings').select('*').in('key', ['weather_location', 'weather_places']);
+  for (const r of data || []) {
+    if (r.key === 'weather_location' && r.value) S.location = r.value;
+    if (r.key === 'weather_places' && Array.isArray(r.value)) S.places = r.value;
+  }
 }
 async function loadWeather() {
   const L = S.location;
@@ -610,8 +613,19 @@ const A = {
   closedlg: () => $dlg.close(),
   deltask: async (id) => { if (!confirmStep(id)) return; $dlg.close(); const { error } = await sb.from('tasks').delete().eq('id', id); if (error) return fail(error); await loadTasks(); render(); },
   movequick: (v, el) => { const f = el.closest('form'); f.due.value = v; },
-  pickplace: async (v) => { const loc = JSON.parse(v); $dlg.close(); S.location = loc; const { error } = await sb.from('settings').upsert({ key: 'weather_location', value: loc }); if (error) fail(error); await loadWeather(); render(); },
-  placereset: () => A.pickplace(JSON.stringify(DEFAULT_LOCATION)),
+  // Ort wählen (aus der Liste oder aus der Suche); ein neuer Ort kommt dabei in die Ortsliste
+  pickplace: async (v) => {
+    const loc = JSON.parse(v); $dlg.close(); S.location = loc;
+    const saves = [sb.from('settings').upsert({ key: 'weather_location', value: loc })];
+    if (!S.places.some((p) => samePlace(p, loc))) { S.places = [...S.places, loc]; saves.push(savePlaces()); }
+    for (const { error } of await Promise.all(saves)) if (error) fail(error);
+    await loadWeather(); render();
+  },
+  placedel: async (v) => {
+    const loc = JSON.parse(v), before = S.places;
+    S.places = S.places.filter((p) => !samePlace(p, loc)); placeDialog();
+    const { error } = await savePlaces(); if (error) { S.places = before; placeDialog(); fail(error); }
+  },
 };
 let pendingDelete = null;
 // Formulare, die andere Module (z. B. food.js) anmelden: data-form="<name>" → Funktion(form)
@@ -744,11 +758,18 @@ async function saveMove(form) {
   if (error) throw error;
 }
 
+const samePlace = (a, b) => a.name === b.name && Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
+const savePlaces = () => sb.from('settings').upsert({ key: 'weather_places', value: S.places });
 function placeDialog(results) {
   const L = t();
+  const list = S.places.map((p) => {
+    const v = esc(JSON.stringify(p)), on = samePlace(p, S.location);
+    return `<span class="place ${on ? 'on' : ''}"><button type="button" class="pname" data-a="pickplace" data-v="${v}" ${on ? 'aria-current="true"' : ''}>${esc(p.name)}</button><button type="button" class="pdel" data-a="placedel" data-v="${v}" aria-label="${esc(p.name)} · ${esc(L.delete)}">×</button></span>`;
+  }).join('');
   openDialog(`<h2>${L.place}</h2><form class="form" data-form="place">
-    <label class="field">${L.place}<input name="q" placeholder="${esc(L.placeHint)}" required></label>
-    <div class="btnrow"><button type="button" class="secondary left" data-a="placereset">${esc(DEFAULT_LOCATION.name)}</button><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.search}</button></div>
+    <div class="field">${L.myPlaces}<div class="places">${list || `<span class="muted small">${esc(L.noPlaces)}</span>`}</div></div>
+    <label class="field">${L.newPlace}<input name="q" placeholder="${esc(L.placeHint)}" required></label>
+    <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.search}</button></div>
     ${results ? `<div class="quick" style="flex-direction:column">${results.length ? results.map((r) => `<button type="button" data-a="pickplace" data-v="${esc(JSON.stringify({ name: r.name, lat: r.latitude, lon: r.longitude }))}" style="text-align:left;height:auto;min-height:44px;padding:8px 12px">${esc(r.name)}<span class="small muted"> · ${esc([r.admin1, r.country].filter(Boolean).join(', '))}</span></button>`).join('') : '<span class="muted">–</span>'}</div>` : ''}
   </form>`);
 }
