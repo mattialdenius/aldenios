@@ -351,6 +351,14 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .pantry { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .ptag { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; }
 .ptag button { width: 26px; height: 26px; border: none; background: transparent; border-radius: 50%; font-size: 16px; color: var(--muted); }
+.padd { margin: 4px 0 12px; border: 1px solid var(--line2); background: var(--solid); }
+.plist { display: flex; flex-direction: column; margin-bottom: 14px; max-height: 50vh; overflow-y: auto; }
+.prow { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--line); }
+.prow:last-child { border-bottom: none; }
+.pname { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 16px; }
+.pplus { width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.pon { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+.prow .iconbtn { font-size: 20px; color: var(--muted); }
 .wish { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
 .wtext { display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
 .wact { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
