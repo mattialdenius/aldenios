@@ -82,7 +82,18 @@ Dann im Repository → **Settings** → **Secrets and variables** → **Actions*
 | `MALIN_CALLMEBOT_KEY` | Malins API-Key |
 
 **Testen:** Reiter **Actions** → **Morgenbriefing** → **Run workflow**. Dann kommt die Nachricht sofort.
-Danach läuft es automatisch: Mo–Fr Matti um 6:00 und Malin um 6:30, Sa–So beide um 8:00 Uhr (GitHub startet geplante Läufe oft verspätet; deshalb gibt es Ersatzläufe, und jedes Briefing kommt höchstens einmal am Tag und höchstens 3 Stunden zu spät).
+Danach läuft es automatisch: Mo–Fr Matti um 6:00 und Malin um 6:30, Sa–So beide um 8:00 Uhr. Jedes Briefing kommt höchstens einmal am Tag und höchstens 3 Stunden zu spät.
+
+**Wecker über Supabase (wichtig):** GitHub startet geplante Läufe in diesem Repo kaum. Deshalb stößt Supabase den Workflow morgens alle 15 Minuten an (`supabase/briefing_trigger.sql`, schon eingerichtet). Dafür braucht Supabase einen GitHub-Schlüssel:
+
+1. GitHub → Profilbild → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Name `AldenIOs Briefing`, Ablauf möglichst lang (z. B. 1 Jahr; Ablaufdatum notieren), **Only select repositories** → `aldenios`.
+3. **Repository permissions** → **Actions** → **Read and write**. Sonst nichts. → **Generate token** und kopieren.
+4. Supabase → Projekt → **SQL Editor** → ausführen (Token einsetzen):
+   `select vault.create_secret('github_pat_…', 'github_briefing_pat');`
+   Neuer Token später: `select vault.update_secret(id, 'github_pat_…') from vault.secrets where name = 'github_briefing_pat';`
+
+**Wenn doch eins ausfällt:** Ist ein Briefing 45 Minuten nach seiner Zeit noch nicht raus, schlägt ein Lauf fehl und GitHub schickt dir eine E-Mail („Run failed: Morgenbriefing“).
 
 ## 6. TimeTree nach Google Kalender umziehen
 
