@@ -611,6 +611,13 @@ const A = {
   bdel: (id) => { const b = S.birthdays.find((x) => x.id === id); if (!b) return; openDialog(`<h2>${esc(b.name)}</h2><p>${esc(t().deleteConfirm)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button><button class="danger" data-a="bdelok" data-v="${id}">${t().delete}</button></div>`); },
   bdelok: async (id) => { $dlg.close(); const { error } = await sb.from('birthdays').delete().eq('id', id); if (error) return fail(error); await loadBirthdays(); render(); },
   closedlg: () => $dlg.close(),
+  reptoggle: (_, el) => { // Wiederholung erst auf Wunsch einblenden
+    const f = el.closest('form'), on = f.rep.value !== '1';
+    f.rep.value = on ? '1' : '';
+    f.querySelector('.repbox').hidden = !on;
+    const b = f.querySelector('.repbtn'); b.hidden = on; b.setAttribute('aria-expanded', String(on));
+    if (on) f.rmode.focus(); else b.focus();
+  },
   deltask: async (id) => { if (!confirmStep(id)) return; $dlg.close(); const { error } = await sb.from('tasks').delete().eq('id', id); if (error) return fail(error); await loadTasks(); render(); },
   movequick: (v, el) => { const f = el.closest('form'); f.due.value = v; },
   // Ort wählen (aus der Liste oder aus der Suche); ein neuer Ort kommt dabei in die Ortsliste
@@ -694,12 +701,17 @@ function taskDialog(x) {
     </div>
     <label class="field">${L.fDue}<input type="date" name="due" value="${x?.due ?? ''}"></label>
     <label class="checkline"><input type="checkbox" name="also_other" ${x?.also_other ? 'checked' : ''}>${L.fBoth}</label>
-    <div class="cols">
-      <label class="field">${L.fRepeat}<select name="rmode"><option value="">${L.rNone}</option><option value="fixed" ${r?.mode === 'fixed' ? 'selected' : ''}>${L.rFixed}</option><option value="after" ${r?.mode === 'after' ? 'selected' : ''}>${L.rAfter}</option></select></label>
-      <label class="field">${L.every}<input type="number" name="every" min="1" max="99" value="${r?.every ?? 1}"></label>
-      <label class="field">&nbsp;<select name="unit">${['day', 'week', 'month', 'year'].map((u) => `<option value="${u}" ${(r?.unit ?? 'week') === u ? 'selected' : ''}>${L.unit[u]}</option>`).join('')}</select></label>
-    </div>
-    <div class="small muted">${L.repeatFixedHint}</div>
+    <input type="hidden" name="rep" value="${r ? '1' : ''}">
+    <button type="button" class="secondary repbtn" data-a="reptoggle" aria-expanded="${r ? 'true' : 'false'}" ${r ? 'hidden' : ''}>↻ ${L.fRepeat}</button>
+    <fieldset class="repbox" ${r ? '' : 'hidden'}>
+      <div class="rephead"><span class="label">↻ ${L.fRepeat}</span><button type="button" class="linkbtn" data-a="reptoggle">${L.rRemove}</button></div>
+      <label class="field">${L.rMode}<select name="rmode"><option value="fixed" ${r?.mode !== 'after' ? 'selected' : ''}>${L.rFixed}</option><option value="after" ${r?.mode === 'after' ? 'selected' : ''}>${L.rAfter}</option></select></label>
+      <div class="cols repevery">
+        <label class="field">${L.every}<input type="number" name="every" min="1" max="99" value="${r?.every ?? 1}"></label>
+        <label class="field">&nbsp;<select name="unit">${['day', 'week', 'month', 'year'].map((u) => `<option value="${u}" ${(r?.unit ?? 'week') === u ? 'selected' : ''}>${L.unit[u]}</option>`).join('')}</select></label>
+      </div>
+      <div class="small muted">${L.repeatFixedHint}</div>
+    </fieldset>
     <label class="field">${L.fSubs}<textarea name="subs">${esc(subs)}</textarea></label>
     <div class="btnrow">${x ? `<button type="button" class="danger left" data-a="deltask" data-v="${x.id}">${L.delete}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>
   </form>`);
@@ -710,7 +722,7 @@ async function saveTask(form) {
   const l = listsFor().find((k) => k.id === fd.get('list'));
   let scope = l.scope, also = fd.get('also_other') === 'on' && l.scope !== 'familie' && l.owner === S.me.key;
   if (also) scope = 'privat'; // "beide Listen" wird als privat + Markierung gespeichert
-  const rmode = fd.get('rmode');
+  const rmode = fd.get('rep') === '1' ? fd.get('rmode') : '';
   const row = {
     title: String(fd.get('title')).trim(), owner: l.owner, scope, also_other: also,
     urgency: Number(fd.get('urgency')), duration: Number(fd.get('duration')), due: fd.get('due') || null,

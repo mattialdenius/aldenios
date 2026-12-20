@@ -240,6 +240,11 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .cols > * { flex: 1 1 140px; }
 .checkline { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
 .checkline input { width: 20px; height: 20px; accent-color: var(--accent); }
+.repbtn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
+.repbox { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 12px; border: 1px solid var(--line2); border-radius: 14px; background: var(--solid); min-width: 0; }
+.repbtn[hidden], .repbox[hidden] { display: none; }
+.repevery > * { flex: 1 1 90px; }
+.rephead { display: flex; align-items: center; justify-content: space-between; }
 .btnrow { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .btnrow .left { margin-right: auto; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; }
