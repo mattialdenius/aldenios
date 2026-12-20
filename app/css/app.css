@@ -244,6 +244,13 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .btnrow .left { margin-right: auto; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .quick button { height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line2); background: var(--solid); font-size: 14px; }
+.places { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.place { display: inline-flex; align-items: center; height: 44px; border-radius: 22px; border: 1px solid var(--line2); background: var(--solid); overflow: hidden; }
+.place button { display: flex; align-items: center; justify-content: center; background: none; border: none; height: 100%; min-height: 0; color: inherit; font: inherit; }
+.place .pname { padding: 0 6px 0 16px; font-size: 14px; font-weight: 600; }
+.place .pdel { width: 36px; font-size: 18px; color: var(--faint); }
+.place.on { background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 10px 20px -10px rgba(20,30,50,.55); }
+.place.on .pdel { color: rgba(255,255,255,.7); }
 .choice { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .choice .primary { height: 52px; justify-content: flex-start; padding: 0 20px; font-size: 15px; }
 dialog { border: none; border-radius: 26px; padding: 22px; width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow: auto; background: var(--solid); box-shadow: 0 2px 4px rgba(20,30,50,.06), 0 40px 80px -20px rgba(20,30,50,.45); color: var(--text); }
