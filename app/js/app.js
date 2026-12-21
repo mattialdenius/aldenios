@@ -15,6 +15,8 @@ const S = {
   session: null, me: null, members: [], lang: localStorage.getItem('lang') || 'de',
   // Tab und Liste bleiben beim Neuladen erhalten (sessionStorage: gilt nur für dieses Fenster)
   tab: ['heute', 'tasks', 'cal', 'food'].includes(sessionStorage.getItem('tab')) ? sessionStorage.getItem('tab') : 'heute', day: 0, weekOffset: 0, monthOffset: 0, calView: localStorage.getItem('calView') === 'month' ? 'month' : 'week', list: null, sort: localStorage.getItem('sort') || 'urg',
+  // Filter der Aufgaben auf der Startseite: alle | privat | dienstlich (bleibt auf dem Gerät gespeichert)
+  urgFilter: ['all', 'privat', 'dienstlich'].includes(localStorage.getItem('urgFilter')) ? localStorage.getItem('urgFilter') : 'all',
   tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION, places: DEFAULT_PLACES,
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
 };
@@ -405,16 +407,22 @@ function chips(x, showOwner, cat = false) {
 }
 const checkBtn = (x) => `<button class="check ${x.done ? 'on' : ''}" data-a="toggle" data-v="${x.id}" aria-label="${esc((x.done ? t().uncheck : t().check) + ': ' + x.title)}"><span>${x.done ? I.check() : ''}</span></button>`;
 
+// privat = private Listen beider + Familie; dienstlich = eigene dienstliche (auch „beide Listen“)
+const urgMatch = (x) => S.urgFilter === 'privat' ? x.scope !== 'dienstlich'
+  : S.urgFilter === 'dienstlich' ? x.owner === S.me.key && (x.scope === 'dienstlich' || x.also_other) : true;
 function urgentCard() {
-  const open = sortTasks(S.tasks.filter((x) => !x.done && (x.scope !== 'dienstlich' || x.owner === S.me.key))).slice(0, 4);
+  const L = t();
+  const open = sortTasks(S.tasks.filter((x) => !x.done && (x.scope !== 'dienstlich' || x.owner === S.me.key) && urgMatch(x))).slice(0, 4);
   const bar = (x) => {
     const subs = S.subs.filter((s) => s.task_id === x.id); if (!subs.length) return '';
     const pct = Math.round((subs.filter((s) => s.done).length / subs.length) * 100);
     return `<div class="progress mini-progress" role="img" aria-label="${pct} %"><div class="track"><div class="fill" style="width:${pct}%"></div></div><span class="small muted">${pct} %</span></div>`;
   };
   const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, true)}${bar(x)}</div></div>`).join('')
-    : `<div class="muted">${t().nothingUrgent}</div>`;
-  return `<section class="card tilt"><div class="chead"><h2>${t().urgentTitle}</h2><button class="link" data-a="tab" data-v="tasks">${t().allTasks}</button></div><div class="urgent-list">${items}</div></section>`;
+    : `<div class="muted">${L.nothingUrgent}</div>`;
+  const fbtn = (v, label) => `<button data-a="urgfilter" data-v="${v}" aria-pressed="${S.urgFilter === v}">${esc(label)}</button>`;
+  const filter = `<div class="seg glass urgfilter" role="group" aria-label="${esc(L.showTasks)}">${fbtn('all', L.fAll)}${fbtn('privat', L.privat)}${fbtn('dienstlich', L.dienstlich)}</div>`;
+  return `<section class="card tilt"><div class="chead"><h2>${L.urgentTitle}</h2><button class="link" data-a="tab" data-v="tasks">${L.allTasks}</button></div>${filter}<div class="urgent-list">${items}</div></section>`;
 }
 
 function viewTasks() {
@@ -596,6 +604,7 @@ const A = {
   },
   list: (v) => { S.list = v; sessionStorage.setItem('list', v); render(); },
   sort: (v) => { S.sort = v; localStorage.setItem('sort', v); render(); },
+  urgfilter: (v) => { S.urgFilter = v; localStorage.setItem('urgFilter', v); render(); },
   toggle: (id) => toggleTask(id),
   subtoggle: async (id) => {
     const s = S.subs.find((x) => x.id === id); if (!s) return;
