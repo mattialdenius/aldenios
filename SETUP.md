@@ -38,9 +38,9 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
 3. **Authentication** → **URL Configuration**:
    - Site URL: `https://mattialdenius.github.io/aldenios/`
    - Redirect URLs: `https://mattialdenius.github.io/aldenios/**`
-4. **Edge Functions** bereitstellen: `calendar` und `recipe-import` aus dem Ordner `supabase/functions`.
+4. **Edge Functions** bereitstellen: `calendar`, `recipe-import` und `notify` aus dem Ordner `supabase/functions`.
    *(Erledigt von Claude am 17.12.2026.)* Per Kommandozeile ginge es so:
-   `npx supabase functions deploy calendar recipe-import --no-verify-jwt --project-ref DEIN-PROJEKT`
+   `npx supabase functions deploy calendar recipe-import notify --no-verify-jwt --project-ref DEIN-PROJEKT`
 5. **Edge Functions** → **Secrets** anlegen:
 
    | Name | Wert |
@@ -80,7 +80,18 @@ Dann im Repository → **Settings** → **Secrets and variables** → **Actions*
 | `MALIN_CALLMEBOT_KEY` | Malins API-Key |
 
 **Testen:** Reiter **Actions** → **Morgenbriefing** → **Run workflow**. Dann kommt die Nachricht sofort.
-Danach läuft es automatisch: Mo–Fr Matti um 6:00 und Malin um 6:30, Sa–So beide um 8:00 Uhr (GitHub startet manchmal ein paar Minuten später).
+Danach läuft es automatisch: Mo–Fr Matti um 6:00 und Malin um 6:30, Sa–So beide um 8:00 Uhr. Jedes Briefing kommt höchstens einmal am Tag und höchstens 3 Stunden zu spät.
+
+**Wecker über Supabase (wichtig):** GitHub startet geplante Läufe in diesem Repo kaum. Deshalb stößt Supabase den Workflow morgens alle 15 Minuten an (`supabase/briefing_trigger.sql`, schon eingerichtet). Dafür braucht Supabase einen GitHub-Schlüssel:
+
+1. GitHub → Profilbild → **Settings** → **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Name `AldenIOs Briefing`, Ablauf möglichst lang (z. B. 1 Jahr; Ablaufdatum notieren), **Only select repositories** → `aldenios`.
+3. **Repository permissions** → **Actions** → **Read and write**. Sonst nichts. → **Generate token** und kopieren.
+4. Supabase → Projekt → **SQL Editor** → ausführen (Token einsetzen):
+   `select vault.create_secret('github_pat_…', 'github_briefing_pat');`
+   Neuer Token später: `select vault.update_secret(id, 'github_pat_…') from vault.secrets where name = 'github_briefing_pat';`
+
+**Wenn doch eins ausfällt:** Ist ein Briefing 45 Minuten nach seiner Zeit noch nicht raus, schlägt ein Lauf fehl und GitHub schickt dir eine E-Mail („Run failed: Morgenbriefing“).
 
 ## 6. TimeTree nach Google Kalender umziehen
 
@@ -109,3 +120,10 @@ Auf Windows in Chrome oder Edge das Installieren-Symbol in der Adressleiste ankl
 - **Geburtstage** kommen aus der Geburtstagsliste in AldenIOs und aus Kalenderterminen, in deren Titel „Geburtstag“ oder „födelsedag“ steht (z. B. aus TimeTree).
   Die automatischen Geburtstage aus Google-Kontakten kann das Dienstkonto nicht lesen.
 - **Wetterort** lässt sich in der App über „Ort ändern“ umstellen, zum Beispiel im Urlaub. Das Briefing nutzt denselben Ort.
+
+## Benachrichtigungen bei neuen Familienterminen
+
+- `supabase/notify.sql` legt die Hinweise (`notices`), die Geräte (`push_subs`) und die Prüfung alle 10 Minuten an.
+- Im Vault liegen `notify_vapid_public`, `notify_vapid_private` (Web-Push-Schlüssel) und `notify_cron_key`. Der öffentliche Schlüssel steht zusätzlich in `app/js/config.js`.
+- Termine, die in AldenIOs im Kalender „Familie“ angelegt werden, melden sich sofort. Termine, die direkt in Google eingetragen werden, findet die Prüfung (Ersteller = Google-Konto aus `members`).
+- Auf jedem Gerät einmal einschalten: Avatar oben rechts → „Benachrichtigungen“ → „Einschalten“ (oder die Frage auf der Startseite). Am besten in der installierten App.

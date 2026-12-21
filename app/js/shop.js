@@ -5,11 +5,14 @@ import { makeDict, unitIn } from './words.js';
 const ST = {
   de: {
     shop: 'Einkauf', openWord: 'offen', addPh: 'Eintrag hinzufügen, z. B. „2 l Milch“', add: 'Hinzufügen',
+    ownBy: (n) => `Von Hand eingetragen${n ? ` von ${n}` : ''}`, ownLegend: 'Punkt = von Hand eingetragen',
     daysLabel: 'Nur diese Tage einkaufen:', refresh: 'Aktualisieren', prevWeek: 'Vorige Woche', nextWeek: 'Nächste Woche', progress: (d, n) => `${d} von ${n} erledigt`, planned: 'Essen geplant',
     built: (n) => `${n} Zutaten aus dem Essensplan`,
     empty: 'Die Liste ist leer.', inCart: 'Im Wagen', clearDone: 'Abgehakte löschen', other: 'Sonstiges',
     item: 'Eintrag', category: 'Bereich im Laden', pantry: 'Haben wir immer da (Grundvorrat)', pantryHint: 'Kommt dann nicht mehr automatisch auf die Liste.',
     pantryTitle: 'Grundvorrat', pantryNone: 'Noch nichts im Grundvorrat.', pantryRemove: 'Aus dem Grundvorrat nehmen',
+    pantryIntro: 'Was ihr immer im Haus habt. Geht etwas zur Neige, tippe auf +, dann steht es auf der Einkaufsliste.',
+    pantryAddPh: 'Neuer Eintrag, z. B. „Olivenöl“', pantryToList: 'Auf die Einkaufsliste', pantryOnList: 'Steht auf der Liste',
     delete: 'Löschen', close: 'Schließen', save: 'Speichern', amount: 'Menge',
     inDe: 'Auf Deutsch', inSv: 'Auf Schwedisch', wordHint: 'Mit beiden Namen erkennt die Liste den Artikel in beiden Sprachen, fasst ihn zusammen und zeigt ihn in der eingestellten Sprache.',
     cats: { veg: 'Obst, Gemüse & Eier', bread: 'Brot & Backwaren', cool: 'Kühlregal', sweets: 'Süßes & Knabber', breakfast: 'Müsli, Kaffee & Tee', staples: 'Mehl, Nudeln & Reis', deli: 'Käse & Wurst', meat: 'Fleisch & Fisch', pantry: 'Gewürze & Vorrat', drug: 'Drogerie', home: 'Haushalt', drinks: 'Getränke', frozen: 'Tiefkühl', other: 'Sonstiges' },
@@ -18,11 +21,14 @@ const ST = {
   },
   sv: {
     shop: 'Inköp', openWord: 'kvar', addPh: 'Lägg till, t.ex. ”2 l mjölk”', add: 'Lägg till',
+    ownBy: (n) => `Tillagd för hand${n ? ` av ${n}` : ''}`, ownLegend: 'Prick = tillagd för hand',
     daysLabel: 'Handla bara för dessa dagar:', refresh: 'Uppdatera', prevWeek: 'Förra veckan', nextWeek: 'Nästa vecka', progress: (d, n) => `${d} av ${n} klart`, planned: 'Mat planerad',
     built: (n) => `${n} ingredienser från matplanen`,
     empty: 'Listan är tom.', inCart: 'I vagnen', clearDone: 'Ta bort avbockade', other: 'Övrigt',
     item: 'Post', category: 'Avdelning i butiken', pantry: 'Har vi alltid hemma (basvara)', pantryHint: 'Hamnar då inte längre automatiskt på listan.',
     pantryTitle: 'Basvaror', pantryNone: 'Inga basvaror än.', pantryRemove: 'Ta bort från basvaror',
+    pantryIntro: 'Det ni alltid har hemma. Håller något på att ta slut, tryck på + så hamnar det på inköpslistan.',
+    pantryAddPh: 'Ny basvara, t.ex. ”olivolja”', pantryToList: 'Till inköpslistan', pantryOnList: 'Står på listan',
     delete: 'Ta bort', close: 'Stäng', save: 'Spara', amount: 'Mängd',
     inDe: 'På tyska', inSv: 'På svenska', wordHint: 'Med båda namnen känner listan igen varan på båda språken, slår ihop den och visar den på valt språk.',
     cats: { veg: 'Frukt, grönt & ägg', bread: 'Bröd & bageri', cool: 'Kyl & mejeri', sweets: 'Godis & snacks', breakfast: 'Flingor, kaffe & te', staples: 'Mjöl, pasta & ris', deli: 'Ost & chark', meat: 'Kött & fisk', pantry: 'Kryddor & skafferi', drug: 'Hygien', home: 'Hushåll', drinks: 'Dryck', frozen: 'Fryst', other: 'Övrigt' },
@@ -105,13 +111,13 @@ export function setupShop(ctx, food) {
   function groupItems(xs) {
     const m = new Map();
     for (const x of xs) { const k = keyOf(x.name); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
-    return [...m.values()].map((g) => ({ ids: g.map((x) => x.id), first: g[0], name: nameOf(g[0].name), amount: g.length > 1 ? sumAmounts(g) : amountText(g[0]), checked: g[0].checked, wish: g.some((x) => x.source === 'wish') }));
+    return [...m.values()].map((g) => ({ ids: g.map((x) => x.id), first: g[0], name: nameOf(g[0].name), amount: g.length > 1 ? sumAmounts(g) : amountText(g[0]), checked: g[0].checked, wish: g.some((x) => x.source === 'wish'), own: g.find((x) => x.source === 'manual') }));
   }
   function itemRow(g) {
     const v = g.ids.join(',');
     return `<div class="sitem ${g.checked ? 'done' : ''}">
       <button class="check" data-a="stoggle" data-v="${v}" aria-pressed="${g.checked}" aria-label="${esc(g.name)}"><span>${g.checked ? ctx.I.check(14) : ''}</span></button>
-      <button class="sbody" data-a="sitem" data-v="${v}"><span class="sname">${esc(g.name)}</span>${g.amount ? `<span class="samt">${esc(g.amount)}</span>` : ''}${g.wish ? `<span class="tag swish">♥</span>` : ''}</button>
+      <button class="sbody" data-a="sitem" data-v="${v}">${g.own ? `<span class="sown ${esc(g.own.created_by || '')}" title="${esc(L().ownBy(ctx.memberName(g.own.created_by)))}" aria-label="${esc(L().ownBy(ctx.memberName(g.own.created_by)))}"></span>` : ''}<span class="sname">${esc(g.name)}</span>${g.amount ? `<span class="samt">${esc(g.amount)}</span>` : ''}${g.wish ? `<span class="tag swish">♥</span>` : ''}</button>
     </div>`;
   }
   function listHtml() {
@@ -121,7 +127,8 @@ export function setupShop(ctx, food) {
     if (!SH.items.length) return `<div class="empty">${esc(l.empty)}</div>`;
     const open = groupItems(SH.items.filter((x) => !x.checked)), done = groupItems(SH.items.filter((x) => x.checked));
     const groups = CATS.map((c) => [c, open.filter((g) => catOf(g.first) === c).sort((a, b) => a.name.localeCompare(b.name))]).filter(([, xs]) => xs.length);
-    return groups.map(([c, xs]) => `<section class="card sgroup"><h3>${esc(l.cats[c])}</h3>${xs.map(itemRow).join('')}</section>`).join('')
+    const legend = open.some((g) => g.own) ? `<div class="small muted slegend"><span class="sown"></span>${esc(l.ownLegend)}</div>` : '';
+    return legend + groups.map(([c, xs]) => `<section class="card sgroup"><h3>${esc(l.cats[c])}</h3>${xs.map(itemRow).join('')}</section>`).join('')
       + (done.length ? `<section class="card sgroup sdone"><div class="chead"><h3>${esc(l.inCart)} · ${done.length}</h3><button class="link" data-a="sclear">${esc(l.clearDone)}</button></div>${done.map(itemRow).join('')}</section>` : '');
   }
   function viewShop() {
@@ -253,12 +260,29 @@ export function setupShop(ctx, food) {
     if (want !== inPantry) { SH.pantry = want ? [...SH.pantry, name] : SH.pantry.filter((p) => keyOf(p) !== k); await saveSetting('shop_pantry', SH.pantry); }
     $dlg.close(); render();
   };
-  function pantryDialog() {
-    const l = L();
-    openDialog(`<h2>${esc(l.pantryTitle)}</h2><p class="small muted" style="margin-top:-6px">${esc(l.pantryHint)}</p>
-      <div class="pantry">${SH.pantry.length ? SH.pantry.map((p, i) => `<span class="tag ptag">${esc(nameOf(p))}<button type="button" data-a="sunpantry" data-v="${i}" aria-label="${esc(l.pantryRemove)}: ${esc(p)}">×</button></span>`).join('') : `<span class="muted">${esc(l.pantryNone)}</span>`}</div>
+  // Grundvorrat: kommt nicht automatisch auf die Liste, lässt sich aber mit einem Tipp draufsetzen
+  const openKeys = () => new Set(SH.items.filter((x) => !x.checked).map((x) => keyOf(x.name)));
+  function pantryDialog(focus = false) {
+    const l = L(), onList = openKeys();
+    const rows = SH.pantry.map((p, i) => ({ p, i, name: nameOf(p) })).sort((a, b) => a.name.localeCompare(b.name));
+    openDialog(`<h2>${esc(l.pantryTitle)}</h2><p class="small muted" style="margin-top:-6px">${esc(l.pantryIntro)}</p>
+      <form class="sadd padd" data-form="pantryadd"><input name="q" class="pinput" placeholder="${esc(l.pantryAddPh)}" aria-label="${esc(l.pantryAddPh)}" autocomplete="off" maxlength="120"><button class="primary" type="submit" aria-label="${esc(l.add)}">${ctx.I.plus}</button></form>
+      <div class="plist">${rows.length ? rows.map(({ p, i, name }) => {
+        const on = onList.has(keyOf(p));
+        return `<div class="prow"><span class="pname">${esc(name)}</span>${on
+          ? `<span class="pon small">✓ ${esc(l.pantryOnList)}</span>`
+          : `<button type="button" class="secondary pplus" data-a="spantryshop" data-v="${i}" aria-label="${esc(l.pantryToList)}: ${esc(name)}">${ctx.I.plus}</button>`}<button type="button" class="iconbtn" data-a="sunpantry" data-v="${i}" aria-label="${esc(l.pantryRemove)}: ${esc(name)}">×</button></div>`;
+      }).join('') : `<div class="muted">${esc(l.pantryNone)}</div>`}</div>
       <div class="btnrow"><button class="secondary" data-a="closedlg">${esc(l.close)}</button></div>`);
+    // Kein Tastatur-Aufklappen beim Öffnen und nach einem Tipp auf +, nur nach dem Hinzufügen weiterschreiben
+    if (focus) $dlg.querySelector('.pinput')?.focus(); else document.activeElement?.blur();
   }
+  FORMS.pantryadd = async (form) => {
+    const v = form.querySelector('[name=q]').value.trim(); if (!v) return;
+    const name = parseIngredient(v)?.name || v;
+    if (!pantryKeys().has(keyOf(name))) { SH.pantry = [...SH.pantry, name]; await saveSetting('shop_pantry', SH.pantry); }
+    pantryDialog(true); render();
+  };
 
   // ---------- Wünsche ----------
   function wishesHtml() {
@@ -330,6 +354,11 @@ export function setupShop(ctx, food) {
     },
     srefresh: async () => { await ctx.loadMeals(weekStart(), addDays(weekStart(), 6)); await rebuildPlan(); toast(L().built(SH.items.filter((x) => x.source === 'plan').length)); },
     spantry: () => pantryDialog(),
+    spantryshop: async (i) => {
+      const p = SH.pantry[Number(i)]; if (!p) return;
+      if (!openKeys().has(keyOf(p))) await addItem(p);
+      pantryDialog(); render();
+    },
     sunpantry: async (i) => { SH.pantry = SH.pantry.filter((_, k) => k !== Number(i)); await saveSetting('shop_pantry', SH.pantry); pantryDialog(); render(); },
     wcal: (id) => { const w = SH.wishes.find((k) => k.id === id); if (w) wishDayDialog(w); },
     wpick: (d) => wishToDay($dlg.querySelector('form[data-form=wishday]')?.dataset.id, d),

@@ -1,5 +1,6 @@
 // AldenIOs – Termine aus Google Kalender lesen und eintragen
 import { calendars, cors, googleToken, json, memberKey } from "../_shared/common.ts";
+import { noticeEvent } from "../_shared/notify.ts";
 
 const TZ = "Europe/Berlin";
 const WORK_TAG = "aldenios_work";
@@ -103,9 +104,15 @@ async function check(r: Response) {
 async function createEvent(me: string, body: any) {
   const cal = targetCal(me, body.cal);
   const ev: any = eventBody(body);
-  if (!body.work) delete ev.extendedProperties;
+  if (!body.work) delete ev.extendedProperties.private[WORK_TAG];
+  // Familientermine merken, wer sie eingetragen hat (die regelmäßige Prüfung meldet sie dann nicht noch einmal)
+  if (cal === "familie") ev.extendedProperties.private.aldenios_by = me;
+  if (!Object.keys(ev.extendedProperties.private).length) delete ev.extendedProperties;
   for (const k of ["start", "end"]) for (const f of ["date", "dateTime"]) if (ev[k][f] === null) delete ev[k][f];
-  return check(await gcal("POST", calendars()[cal], "", await googleToken(), ev));
+  const created = await check(await gcal("POST", calendars()[cal], "", await googleToken(), ev));
+  // Die anderen sofort benachrichtigen (Info in der App + Push); ein Fehler dabei verhindert den Termin nicht
+  if (cal === "familie") await noticeEvent(me, created).catch((e) => console.error("notice", e));
+  return created;
 }
 
 async function updateEvent(me: string, body: any) {

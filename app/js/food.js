@@ -166,10 +166,10 @@ export function setupFood(ctx) {
     const sortBtn = (k, label) => `<button data-a="rsort" data-v="${k}" aria-pressed="${F.sort === k}">${esc(label)}</button>`;
     return {
       head: `<div class="hmain"><div><div class="hsub">${F.recipes.length} ${esc(l.recipeWord)}</div><h1>${esc(l.recipes)}</h1></div></div>${foodSeg()}`,
-      lift: `<div class="fchips" role="group" aria-label="${esc(l.fType)}">${chip('all', l.all, F.recipes.length)}${types.map((k) => chip(k, typeLabel(k), F.recipes.filter((r) => r.type === k).length)).join('')}</div>`,
+      lift: `<div class="sadd card rsearchbar"><input class="rsearch" type="search" data-input="rq" value="${esc(F.q)}" placeholder="${esc(l.search)}" aria-label="${esc(l.search)}"></div>`,
       body: `<section class="recipes">
+        <div class="fchips rchips" role="group" aria-label="${esc(l.fType)}">${chip('all', l.all, F.recipes.length)}${types.map((k) => chip(k, typeLabel(k), F.recipes.filter((r) => r.type === k).length)).join('')}</div>
         <div class="toolbar rtools">
-          <input class="rsearch glass" type="search" data-input="rq" value="${esc(F.q)}" placeholder="${esc(l.search)}" aria-label="${esc(l.search)}">
           <div class="seg glass" role="group" aria-label="${esc(l.sortBy)}">${sortBtn('name', l.sName)}${sortBtn('last', l.sLast)}${sortBtn('most', l.sMost)}</div>
           <button class="primary" data-a="rnew">${ctx.I.plus}${esc(l.newRecipe)}</button>
         </div>
