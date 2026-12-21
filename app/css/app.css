@@ -244,11 +244,13 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 
 /* Leiste unten */
 .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 10; height: 62px; border-radius: 31px; display: flex; align-items: center; gap: 4px; padding: 0 6px; }
+/* Gleiches Hellblau mit weißem Lichtschein wie der Kopfbereich */
+.dock.glass { background: radial-gradient(160px 110px at 82% -30%, rgba(255,255,255,.6), rgba(255,255,255,0) 70%), var(--sky); border-color: rgba(255,255,255,.6); box-shadow: inset 0 1px 0 rgba(255,255,255,.7), 0 1px 2px rgba(40,80,150,.08), 0 14px 26px -12px rgba(40,80,150,.45), 0 30px 48px -24px rgba(40,80,150,.4); }
 .dock button { height: 50px; min-width: 50px; border-radius: 25px; border: none; background: transparent; color: var(--text2); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; font-weight: 700; font-size: 14px; }
 .dock button span { display: none; }
 .dock button.on { background: var(--accent); color: #fff; padding: 0 18px; }
 .dock button.on span { display: inline; }
-.dock .dock-add { background: var(--soft2); color: var(--text); }
+.dock .dock-add { background: rgba(255,255,255,.55); color: var(--text); }
 
 /* Formulare und Dialoge */
 .form { display: flex; flex-direction: column; gap: 14px; }
