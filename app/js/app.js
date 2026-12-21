@@ -65,17 +65,27 @@ const I = {
   plusBig: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
 // Wettersymbol passend zum WMO-Code
-function wIcon(code, s = 40) {
+function wIcon(code, s = 40, night = false) {
   const c = '<path d="M7 15h10a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.5-1A4.5 4.5 0 0 0 7 15z"/>';
   let p;
-  if (code === 0 || code === 1) p = '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>';
+  if (night && (code === 0 || code === 1)) p = '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>';
+  else if (code === 0 || code === 1) p = '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>';
+  else if (night && code === 2) p = c;
   else if (code === 2) p = '<path d="M8 3.5v1.2M3.5 8h1.2M4.8 4.8l.9.9M12 6.2a4 4 0 0 0-7 3.3"/><path d="M9 19h9a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.5-.8A3.9 3.9 0 0 0 9 19z"/>';
-  else if ((code >= 71 && code <= 77) || code === 85 || code === 86) p = c + '<path d="M9 19h.01M12 21h.01M15 19h.01"/>';
+  else if ((code >= 71 && code <= 77) || code === 85 || code === 86) p = c + '<circle cx="9" cy="18.5" r="1.1" fill="currentColor"/><circle cx="12" cy="21" r="1.1" fill="currentColor"/><circle cx="15" cy="18.5" r="1.1" fill="currentColor"/>';
   else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) p = c + '<path d="M9 18l-1 3M13 18l-1 3M17 18l-1 3"/>';
   else if (code >= 95) p = c + '<path d="M12 16l-2 4h3l-2 3"/>';
   else if (code === 45 || code === 48) p = '<path d="M4 9h16M3 13h18M5 17h14"/>';
   else p = c;
   return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+}
+
+// Art des Wetters für die Farbe des Symbols
+function wKind(code) {
+  if (code === 0 || code === 1 || code === 2) return 'sun';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95) return 'rain';
+  return 'cloud';
 }
 
 // ---------- Listen ----------
@@ -225,7 +235,7 @@ async function loadSettings() {
 async function loadWeather() {
   const L = S.location;
   try {
-    const u = `https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&current=temperature_2m,weather_code&hourly=temperature_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`;
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`;
     S.weather = await (await fetch(u)).json(); S.weatherError = false;
   } catch (e) { console.error(e); S.weatherError = true; }
 }
@@ -343,7 +353,10 @@ function weatherCard(date) {
   const i = W.daily.time.indexOf(date);
   if (i < 0) return '';
   const code = W.daily.weather_code[i];
-  const hours = ['06', '09', '12', '15', '18'].map((h) => { const k = W.hourly.time.indexOf(`${date}T${h}:00`); return `<div><span class="muted">${h}</span><b>${k >= 0 ? Math.round(W.hourly.temperature_2m[k]) + '°' : '–'}</b></div>`; }).join('');
+  const hours = ['06', '09', '12', '15', '18'].map((h) => { const k = W.hourly.time.indexOf(`${date}T${h}:00`); if (k < 0) return `<div><span class="muted">${h}</span><b>–</b></div>`;
+    const hc = W.hourly.weather_code?.[k], night = W.hourly.is_day?.[k] === 0;
+    const ic = hc == null ? '' : `<span class="hicon w-${night && wKind(hc) === 'sun' ? (hc === 2 ? 'cloud' : 'night') : wKind(hc)}" title="${esc((WEATHER[hc] || ['', ''])[S.lang === 'sv' ? 1 : 0])}">${wIcon(hc, 20, night)}</span>`;
+    return `<div><span class="muted">${h}</span>${ic}<b>${Math.round(W.hourly.temperature_2m[k])}°</b></div>`; }).join('');
   return `<section class="card tilt">
     <div class="wtop">
       <div class="wleft"><div class="tile t-weather">${wIcon(code, 24)}</div><div><div class="label">${L.weather}</div><div class="small muted">${esc(S.location.name)} · <button class="linkbtn" data-a="place">${L.changePlace}</button></div></div></div>

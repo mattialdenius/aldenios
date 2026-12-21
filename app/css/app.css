@@ -135,6 +135,8 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .hours { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; text-align: center; font-size: 13px; }
 .hours div { padding: 8px 0; border-radius: 12px; background: var(--soft); }
 .hours b { display: block; }
+.hicon { display: flex; justify-content: center; margin: 3px 0 1px; }
+.w-sun { color: #D9900B; } .w-night { color: #6B6FA8; } .w-cloud { color: #7A8594; } .w-rain { color: #2860B8; } .w-snow { color: #5AA7D6; }
 .linkbtn { background: none; border: none; padding: 0; color: var(--link); font-weight: 600; font-size: 13px; min-height: 24px; }
 .bday { display: flex; align-items: center; gap: 6px; }
 .bname { border: none; background: none; padding: 0; font-weight: 600; font-size: 15px; text-align: left; color: var(--text); }
