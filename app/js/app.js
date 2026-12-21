@@ -453,13 +453,14 @@ function viewTasks() {
   const cards = open.length ? open.map((x) => taskCard(x, all)).join('') : `<div class="empty">${L.emptyList}</div>`;
   const doneHtml = done.length ? `<div class="donehead">${L.done}</div>${done.map((x) => `<div class="doneitem">${checkBtn(x)}<span>${esc(x.title)}</span>${all ? catTag(x) : ''}</div>`).join('')}` : '';
   return {
-    head: `<div class="hmain"><div><div class="hsub">${open.length} ${esc(L.openWord)}</div><h1>${esc(all ? L.tasks : listLabel(cur))}</h1></div></div>`,
-    lift: `<div class="fchips" role="group" aria-label="${esc(L.lists)}">${chipsRow}</div>`,
-    body: `<section class="taskcol">
-      <div class="toolbar"><div class="tools"><span class="small muted">${L.sortBy}</span>
-        <div class="seg glass" role="group" aria-label="${L.sortBy}"><button data-a="sort" data-v="urg" aria-pressed="${S.sort === 'urg'}">${L.urgency}</button><button data-a="sort" data-v="dur" aria-pressed="${S.sort === 'dur'}">${L.duration}</button></div></div>
+    // Listen-Auswahl im Kopfbereich (wie Rezepte/Einkauf/Wünsche beim Essen), Sortierung als schwebende Leiste darunter
+    head: `<div class="hmain"><div><div class="hsub">${open.length} ${esc(L.openWord)}</div><h1>${esc(all ? L.tasks : listLabel(cur))}</h1></div></div>
+      <div class="fchips hchips" role="group" aria-label="${esc(L.lists)}">${chipsRow}</div>`,
+    lift: `<div class="toolbar tbar card"><div class="tools"><span class="small muted">${L.sortBy}</span>
+        <div class="seg" role="group" aria-label="${L.sortBy}"><button data-a="sort" data-v="urg" aria-pressed="${S.sort === 'urg'}">${L.urgency}</button><button data-a="sort" data-v="dur" aria-pressed="${S.sort === 'dur'}">${L.duration}</button></div></div>
         <button class="primary" data-a="newtask">${I.plus}${L.newTask}</button>
-      </div>
+      </div>`,
+    body: `<section class="taskcol">
       ${cards}${doneHtml}
       <div class="small muted privacy">${L.privacy}</div>
     </section>`,

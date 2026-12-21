@@ -76,6 +76,13 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .fchip { flex: none; height: 44px; padding: 0 14px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; white-space: nowrap; color: var(--text); }
 .fchip.on { background: var(--accent); color: #fff; border: none; box-shadow: 0 12px 22px -10px rgba(20,30,50,.55); }
 .fchip .n { font-size: 12px; opacity: .7; }
+/* Aufgaben: Listen-Chips im Kopfbereich, Sortierleiste schwebt darüber hinaus */
+.hchips { margin: -4px -20px -18px; padding: 2px 20px 26px; scroll-padding: 0 20px; }
+.card.tbar { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 26px; }
+.card.tbar { flex-wrap: nowrap; }
+.tbar .seg { background: var(--soft); }
+.tbar .primary { flex: none; }
+@media (max-width: 520px) { .card.tbar { padding: 8px; } .tbar .tools > span { display: none; } .tbar .seg button { padding: 0 12px; } .tbar .primary { padding: 0 14px; gap: 6px; } }
 .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
 .dot-all { background: conic-gradient(var(--matti) 0 25%, var(--work-fg) 0 50%, var(--malin) 0 75%, var(--fam) 0); }
 
