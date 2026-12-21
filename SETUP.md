@@ -118,7 +118,8 @@ Auf Windows in Chrome oder Edge das Installieren-Symbol in der Adressleiste ankl
   Bis zum Umstieg holt der Workflow **Essensdaten aus Base44 abgleichen** stündlich alles aus der alten Base44-App (Reiter **Actions** → **Run workflow** für sofort).
 
 - **Wer sieht was:** Dienstliche Aufgaben sieht nur die eigene Person. Aufgaben mit „privat + dienstlich“ sind für beide sichtbar.
-  Termine sind für beide sichtbar, auch dienstlich markierte.
+  Ebenso bei Terminen: „dienstlich“ markierte im eigenen Kalender sieht nur die eigene Person. Private Termine und alles im Familienkalender sehen beide.
+  Die Markierung gibt es nur in AldenIOs; direkt in Google eingetragene Termine gelten als privat, bis man sie in der App als dienstlich markiert.
 - **Geburtstage** kommen aus der Geburtstagsliste in AldenIOs und aus Kalenderterminen, in deren Titel „Geburtstag“ oder „födelsedag“ steht (z. B. aus TimeTree).
   Die automatischen Geburtstage aus Google-Kontakten kann das Dienstkonto nicht lesen.
 - **Wetterort** lässt sich in der App über „Ort ändern“ umstellen, zum Beispiel im Urlaub. Das Briefing nutzt denselben Ort.

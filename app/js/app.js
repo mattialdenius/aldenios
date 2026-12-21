@@ -159,6 +159,8 @@ async function loadEvents(from, to) {
     const j = await fnFetch('calendar', { from: addDays(from, -1), to: addDays(to, 1) });
     const list = [];
     for (const e of j.events) {
+      // Dienstliche Termine des anderen ausblenden (filtert auch schon die calendar-Function)
+      if (e.work && e.cal !== 'familie' && e.cal !== S.me.key) continue;
       if (e.allDay) {
         for (let d = e.start; d < e.end; d = addDays(d, 1)) list.push({ ...e, date: d, time: '' });
       } else {
