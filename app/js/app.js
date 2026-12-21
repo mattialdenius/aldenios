@@ -4,6 +4,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION, DEFAULT_PLACES } fro
 import { T, WEATHER } from './i18n.js';
 import { setupFood } from './food.js';
 import { setupShop } from './shop.js';
+import { setupMarks } from './marks.js';
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
@@ -465,10 +466,20 @@ function mealLine(d) {
   if (m?.main) return `<button class="wmeal" data-a="mealday" data-v="${d}">${m.image ? `<img src="${esc(m.image)}" alt="" loading="lazy">` : `<span class="wmi">${I.mealSmall}</span>`}<span class="wmt"><b>${esc(m.main)}</b>${m.sides ? ` <span class="muted">· ${esc(m.sides)}</span>` : ''}</span></button>`;
   return `<button class="wmeal empty-meal" data-a="mealday" data-v="${d}"><span class="wmi">${I.mealSmall}</span><span class="wmt muted">${esc(t().planMeal)}</span></button>`;
 }
+function markLine(mk) {
+  return mk.names ? `<span class="wmark ${mk.cls}">${esc(mk.names)}</span>` : '';
+}
 function evList(evs) {
   return evs === null ? `<span class="small ${S.evError ? 'err' : 'muted'}">${S.evError ? t().eventsError : '…'}</span>`
     : evs.length ? evs.map(evLine).join('') : `<span class="small muted">${t().free}</span>`;
 }
+// Tagesmarkierungen (Schulferien, später Kita-Schließtage): keine Termine, nur Farbe an der Datumskachel
+const marks = setupMarks();
+const markName = (m) => m.name && !m.key ? m.name : (t().marks[m.key] || t().marks[m.kind] || m.name || '');
+const markInfo = (d) => {
+  const ms = marks.marksOn(d);
+  return { cls: ms.map((m) => `mk mk-${m.kind}`).join(' '), names: [...new Set(ms.map(markName))].join(' · ') };
+};
 const monthStart = () => { const d = parse(today()); d.setDate(1); d.setMonth(d.getMonth() + S.monthOffset); return ymd(d); };
 function monthGrid() {
   const first = monthStart(), p = parse(first);
@@ -492,15 +503,16 @@ function viewCal() {
         + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
       const meal = mealOn(d), mealName = meal ? mealText(meal)?.main : '';
       const dots = `<div class="mdots">${mealName ? '<span class="d d-meal"></span>' : ''}${(evs ?? []).slice(0, 4).map(evDot).join('')}</div>`;
-      const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}: ${n ? n + ' ' + t().eventsWord : t().free}`;
-      cells.push(`<button class="mday ${d.slice(0, 7) !== mo ? 'other' : ''} ${d === today() ? 'today' : ''}" data-a="calday" data-v="${d}" aria-label="${esc(label)}"><span class="mnum">${parse(d).getDate()}</span><div class="mevs">${mealName ? `<div class="me me-meal">${I.mealSmall}<span class="mt">${esc(mealName)}</span></div>` : ''}${items}</div>${dots}</button>`);
+      const mk = markInfo(d);
+      const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${mk.names ? ' (' + mk.names + ')' : ''}: ${n ? n + ' ' + t().eventsWord : t().free}`;
+      cells.push(`<button class="mday ${d.slice(0, 7) !== mo ? 'other' : ''} ${d === today() ? 'today' : ''} ${mk.cls}" data-a="calday" data-v="${d}" aria-label="${esc(label)}"${mk.names ? ` title="${esc(mk.names)}"` : ''}><span class="mnum">${parse(d).getDate()}</span><div class="mevs">${mealName ? `<div class="me me-meal">${I.mealSmall}<span class="mt">${esc(mealName)}</span></div>` : ''}${items}</div>${dots}</button>`);
     }
     const err = S.evError ? `<div class="small err">${t().eventsError}</div>` : '';
     body = `${err}<div class="card month"><div class="mgrid">${heads}${cells.join('')}</div></div>`;
   } else {
     const start = addDays(mondayOf(today()), S.weekOffset * 7);
     const days = [...Array(7)].map((_, i) => addDays(start, i));
-    body = `<div class="card wlist">${days.map((d) => `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''}"><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${mealLine(d)}${evList(calEntriesOn(d))}</div></div>`).join('')}</div>`;
+    body = `<div class="card wlist">${days.map((d) => { const mk = markInfo(d); return `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''} ${mk.cls}"${mk.names ? ` title="${esc(mk.names)}"` : ''}><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${markLine(mk)}${mealLine(d)}${evList(calEntriesOn(d))}</div></div>`; }).join('')}</div>`;
     const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
     title = `${t().week} ${kw}`;
     unit = 'week';
@@ -575,7 +587,7 @@ const A = {
     else { const f = monthStart(), ws = S.monthOffset === 0 ? mondayOf(today()) : mondayOf(f); S.weekOffset = Math.round((parse(ws) - parse(mondayOf(today()))) / (7 * 864e5)); }
     S.calView = v; localStorage.setItem('calView', v); render(); await loadCal(); render();
   },
-  calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${mealLine(d)}${evList(calEntriesOn(d))}</div></div>
+  calday: (d) => openDialog(`<h2>${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}</h2><div class="week"><div class="wevents">${markLine(markInfo(d))}${mealLine(d)}${evList(calEntriesOn(d))}</div></div>
     <div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="primary" data-a="caladd" data-v="${d}">${t().addEvent}</button></div>`),
   // Schmaler Bildschirm: Formular als Fenster; breit: Formular in der Seitenspalte
   caladd: (d) => {
@@ -652,8 +664,10 @@ function confirmStep(id) {
 }
 async function reloadEvents() { S.evRanges = []; await Promise.all([loadCal(), loadEvents(today(), addDays(today(), 6))]); render(); }
 async function loadCal() {
-  if (S.calView === 'month') { const { start, end } = monthGrid(); return Promise.all([loadEvents(start, end), loadMeals(start, end)]); }
-  const s = addDays(mondayOf(today()), S.weekOffset * 7); await Promise.all([loadEvents(s, addDays(s, 6)), loadMeals(s, addDays(s, 6))]);
+  let s, e;
+  if (S.calView === 'month') ({ start: s, end: e } = monthGrid());
+  else { s = addDays(mondayOf(today()), S.weekOffset * 7); e = addDays(s, 6); }
+  await Promise.all([loadEvents(s, e), loadMeals(s, e), marks.loadMarks(s, e).catch(() => false)]);
 }
 
 async function toggleTask(id) {

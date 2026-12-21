@@ -34,6 +34,7 @@ export const T = {
     offline: 'Keine Verbindung. Änderungen gehen erst online.',
     greetMorning: 'Guten Morgen', greetDay: 'Hallo', greetEvening: 'Guten Abend', next: 'Als Nächstes', at: 'um', inMin: 'Min', inHours: 'Std', now: 'jetzt',
     events: 'Termine', eventWord: 'Termin', freeShort: 'frei', openWord: 'offen', add: 'Neu anlegen', addWhat: 'Was möchtest du anlegen?', nav: 'Navigation', lists: 'Listen',
+    marks: { ferien: 'Schulferien', herbst: 'Herbstferien', weihnacht: 'Weihnachtsferien', ostern: 'Osterferien', pfingsten: 'Pfingstferien', sommer: 'Sommerferien', winter: 'Winterferien' },
   },
   sv: {
     locale: 'sv-SE',
@@ -69,6 +70,7 @@ export const T = {
     offline: 'Ingen anslutning. Ändringar sparas först när du är online.',
     greetMorning: 'God morgon', greetDay: 'Hej', greetEvening: 'God kväll', next: 'Härnäst', at: 'kl.', inMin: 'min', inHours: 'tim', now: 'nu',
     events: 'Händelser', eventWord: 'händelse', freeShort: 'ledig', openWord: 'öppna', add: 'Lägg till', addWhat: 'Vad vill du lägga till?', nav: 'Navigering', lists: 'Listor',
+    marks: { ferien: 'Skollov', herbst: 'Höstlov', weihnacht: 'Jullov', ostern: 'Påsklov', pfingsten: 'Pingstlov', sommer: 'Sommarlov', winter: 'Sportlov' },
   },
 };
 
