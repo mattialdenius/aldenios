@@ -1,6 +1,6 @@
 // AldenIOs – Familien-Dashboard
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION, DEFAULT_PLACES } from './config.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION, DEFAULT_PLACES, VAPID_PUBLIC_KEY } from './config.js';
 import { T, WEATHER } from './i18n.js';
 import { setupFood } from './food.js';
 import { setupShop } from './shop.js';
@@ -19,6 +19,7 @@ const S = {
   // Filter der Aufgaben auf der Startseite: alle | privat | dienstlich (bleibt auf dem Gerät gespeichert)
   urgFilter: ['all', 'privat', 'dienstlich'].includes(localStorage.getItem('urgFilter')) ? localStorage.getItem('urgFilter') : 'all',
   tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION, places: DEFAULT_PLACES,
+  notices: [], push: 'off',
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
 };
 const t = () => T[S.lang];
@@ -45,6 +46,8 @@ function toast(msg) { const el = document.getElementById('toast'); el.textConten
 function fail(e) { console.error(e); toast(navigator.onLine ? (e?.message || String(e)) : t().offline); }
 
 const I = {
+  bell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>',
+  x: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   home: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><circle cx="12" cy="14" r="2.5"/></svg>',
   left: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   right: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
@@ -244,9 +247,93 @@ async function loadBirthdays() {
   if (!error) S.birthdays = data;
 }
 
+// ---------- Hinweise (neue Familientermine) und Push ----------
+async function loadNotices() {
+  const { data, error } = await sb.from('notices').select('*').is('read_at', null).order('created_at');
+  if (error) { console.error(error); return; }
+  S.notices = data || [];
+  syncBadge();
+}
+// Punkt/Zahl am App-Symbol und offene Benachrichtigungen an die ungelesenen Hinweise angleichen
+async function syncBadge() {
+  const n = S.notices.length;
+  try { if (navigator.setAppBadge) await (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()); } catch { /* nicht unterstützt */ }
+  if (n || !('serviceWorker' in navigator)) return;
+  try { const reg = await navigator.serviceWorker.getRegistration(); for (const x of (await reg?.getNotifications()) || []) x.close(); } catch { /* egal */ }
+}
+function noticeWhen(n) {
+  if (n.all_day) return `${fmt(n.ev_start, { weekday: 'short', day: 'numeric', month: 'short' })} · ${t().allDay}`;
+  const d = new Date(n.ev_start);
+  return `${fmt(ymd(d), { weekday: 'short', day: 'numeric', month: 'short' })}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const noticeDate = (n) => (n.all_day ? n.ev_start : ymd(new Date(n.ev_start)));
+function noticeBar() {
+  const L = t();
+  const items = S.notices.map((n) => `<div class="notice glass" role="status">
+      <span class="nicon">${I.bell}</span>
+      <button class="ntext" data-a="noticeopen" data-v="${esc(n.id)}" aria-label="${esc(L.nShow)}"><span class="small muted">${esc(n.by_member ? L.nNew(memberName(n.by_member)) : L.nNewAnon)}</span><strong>${esc(n.title)}</strong><span class="small">${esc(noticeWhen(n))}</span></button>
+      <button class="nclose" data-a="noticeread" data-v="${esc(n.id)}" aria-label="${esc(L.nDismiss)}">${I.x}</button></div>`).join('');
+  const all = S.notices.length > 1 ? `<button class="link nall" data-a="noticeread" data-v="all">${esc(L.nAllRead)}</button>` : '';
+  return S.notices.length ? `<div class="notices">${items}${all}</div>` : '';
+}
+async function markRead(ids) {
+  const before = S.notices;
+  S.notices = S.notices.filter((n) => !ids.includes(n.id)); render(); syncBadge();
+  const { error } = await sb.from('notices').update({ read_at: new Date().toISOString() }).in('id', ids);
+  if (error) { S.notices = before; render(); syncBadge(); fail(error); }
+}
+
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64ToBytes = (b) => { const s = atob((b + '='.repeat((4 - (b.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+async function pushSub() { const reg = await navigator.serviceWorker.ready; return reg.pushManager.getSubscription(); }
+async function savePushSub(sub) {
+  const j = sub.toJSON();
+  const { error } = await sb.rpc('save_push_sub', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+  if (error) throw error;
+}
+// Status dieses Geräts: on | off | denied | unsupported. Ist Push erlaubt, wird die Anmeldung beim Start aufgefrischt.
+async function checkPush() {
+  if (!pushSupported()) { S.push = 'unsupported'; return; }
+  if (Notification.permission === 'denied') { S.push = 'denied'; return; }
+  try {
+    let sub = await pushSub();
+    if (!sub && Notification.permission === 'granted' && localStorage.getItem('push') === 'on') sub = await subscribe();
+    if (sub) await savePushSub(sub);
+    S.push = sub ? 'on' : 'off';
+  } catch (e) { console.error(e); S.push = 'off'; }
+}
+async function subscribe() {
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) });
+}
+async function enablePush() {
+  if (!pushSupported()) { S.push = 'unsupported'; return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { S.push = perm === 'denied' ? 'denied' : 'off'; return; }
+  const sub = (await pushSub()) || (await subscribe());
+  await savePushSub(sub);
+  localStorage.setItem('push', 'on'); S.push = 'on'; toast(t().pushEnabled);
+}
+async function disablePush() {
+  localStorage.setItem('push', 'off');
+  const sub = pushSupported() ? await pushSub() : null;
+  if (sub) { await sb.rpc('drop_push_sub', { p_endpoint: sub.endpoint }); await sub.unsubscribe(); }
+  S.push = pushSupported() && Notification.permission === 'denied' ? 'denied' : 'off';
+}
+function pushSection() {
+  const L = t(), st = S.push;
+  const msg = st === 'on' ? L.pushOn : st === 'denied' ? L.pushDenied : st === 'unsupported' ? L.pushUnsupported : L.pushOff;
+  const btns = st === 'on' ? `<button class="secondary" data-a="pushtest">${L.pushTest}</button><button class="secondary" data-a="pushoff">${L.pushDisable}</button>`
+    : st === 'unsupported' ? '' : `<button class="primary" data-a="pushon">${L.pushEnable}</button>`;
+  return `<section class="pushbox"><h3>${I.bell} ${L.pushTitle}</h3><p class="small muted">${L.pushWhy}</p><p class="small">${msg}</p>${btns ? `<div class="btnrow">${btns}</div>` : ''}</section>`;
+}
+// Einmalige Frage auf der Startseite, solange dieses Gerät noch nicht gefragt wurde
+const pushAskCard = () => (S.push === 'off' && pushSupported() && Notification.permission === 'default' && !localStorage.getItem('push')
+  ? `<section class="pushask glass"><span class="nicon">${I.bell}</span><span class="grow">${esc(t().pushAsk)}</span><button class="secondary" data-a="pushlater">${t().pushLater}</button><button class="primary" data-a="pushon">${t().pushEnable}</button></section>` : '');
+
 async function loadAll() {
   const from = today(), to = addDays(from, 6);
-  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), S.tab === 'cal' ? loadCal() : null, S.tab === 'food' ? loadFoodTab() : null]);
+  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), loadNotices(), S.tab === 'cal' ? loadCal() : null, S.tab === 'food' ? loadFoodTab() : null]);
   render();
 }
 
@@ -585,15 +672,15 @@ function render() {
   const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.viewFood() : shop.view()) : viewHeute();
   const y = window.scrollY;
   $app.innerHTML = `<header class="hero"><div class="hin">${topbar()}${v.head}</div></header>
-    <main class="wrap"><div class="lift">${v.lift}</div>${v.body}</main>${dock()}`;
+    <main class="wrap"><div class="lift">${v.lift}</div>${noticeBar()}${S.tab === 'heute' ? pushAskCard() : ''}${v.body}</main>${dock()}`;
   window.scrollTo(0, y);
 }
 
 // ---------- Aktionen ----------
 const A = {
   login: () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href.split('#')[0] } }),
-  logout: async () => { await sb.auth.signOut(); location.reload(); },
-  account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
+  logout: async () => { await disablePush().catch(() => {}); localStorage.removeItem('push'); await sb.auth.signOut(); location.reload(); },
+  account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p>${pushSection()}<div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
   tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food') { await loadFoodTab(); render(); } },
   add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.addFood() : shop.focusAdd()) : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
@@ -646,6 +733,21 @@ const A = {
   bdel: (id) => { const b = S.birthdays.find((x) => x.id === id); if (!b) return; openDialog(`<h2>${esc(b.name)}</h2><p>${esc(t().deleteConfirm)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button><button class="danger" data-a="bdelok" data-v="${id}">${t().delete}</button></div>`); },
   bdelok: async (id) => { $dlg.close(); const { error } = await sb.from('birthdays').delete().eq('id', id); if (error) return fail(error); await loadBirthdays(); render(); },
   closedlg: () => $dlg.close(),
+  noticeread: (v) => markRead(v === 'all' ? S.notices.map((n) => n.id) : [v]),
+  // Hinweis antippen: Tag im Kalender zeigen und Hinweis als gelesen markieren
+  noticeopen: (v) => { const n = S.notices.find((x) => x.id === v); if (!n) return; const d = noticeDate(n); markRead([v]); A.calday(d); },
+  pushon: async (_, el) => {
+    if (el) el.disabled = true;
+    try { await enablePush(); } catch (e) { fail(e); }
+    if ($dlg.open) A.account(); else render();
+  },
+  pushoff: async () => { try { await disablePush(); } catch (e) { fail(e); } A.account(); },
+  pushlater: () => { localStorage.setItem('push', 'later'); render(); },
+  pushtest: async (_, el) => {
+    el.disabled = true;
+    try { const r = await fnFetch('notify', null, { method: 'POST', body: JSON.stringify({ action: 'test' }) }); toast(r.sent ? t().pushSent : t().pushNone); } catch (e) { fail(e); }
+    el.disabled = false;
+  },
   reptoggle: (_, el) => { // Wiederholung erst auf Wunsch einblenden
     const f = el.closest('form'), on = f.rep.value !== '1';
     f.rep.value = on ? '1' : '';
@@ -911,8 +1013,13 @@ async function start(session) {
   S.list = savedList === ALL || listsFor().some((l) => l.id === savedList) ? savedList : ALL;
   if (shared) S.tab = 'food';
   render();
-  await loadAll();
+  await Promise.all([loadAll(), checkPush()]);
+  render();
   if (shared) food.importUrl(shared);
+  // Neuer Hinweis (z. B. Termin vom Partner): sofort anzeigen und Termine neu laden
+  sb.channel('aldenios-notices').on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, async () => {
+    await loadNotices(); S.evRanges = []; await (S.tab === 'cal' ? reloadEvents() : loadEvents(today(), addDays(today(), 6))); if (!$dlg.open) render();
+  }).subscribe();
   let timer;
   const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { await loadTasks(); render(); }, 400); };
   sb.channel('aldenios').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, refresh)
