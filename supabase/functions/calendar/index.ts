@@ -7,7 +7,8 @@ const WORK_TAG = "aldenios_work";
 
 type Ev = { id: string; cal: string; title: string; start: string; end: string; allDay: boolean; work: boolean; recurring: boolean };
 
-async function listEvents(from: string, to: string): Promise<Ev[]> {
+// Dienstliche Termine im persönlichen Kalender sieht nur die eigene Person; Familientermine sehen alle
+async function listEvents(me: string, from: string, to: string): Promise<Ev[]> {
   const token = await googleToken();
   const cals = calendars();
   const all: Ev[] = [];
@@ -24,6 +25,8 @@ async function listEvents(from: string, to: string): Promise<Ev[]> {
     const j = await r.json();
     for (const e of j.items ?? []) {
       if (e.status === "cancelled") continue;
+      const work = e.extendedProperties?.private?.[WORK_TAG] === "1";
+      if (work && cal !== "familie" && cal !== me) continue;
       const allDay = !!e.start?.date;
       all.push({
         id: e.id, cal,
@@ -31,7 +34,7 @@ async function listEvents(from: string, to: string): Promise<Ev[]> {
         start: e.start?.dateTime ?? e.start?.date,
         end: e.end?.dateTime ?? e.end?.date,
         allDay,
-        work: e.extendedProperties?.private?.[WORK_TAG] === "1",
+        work,
         recurring: !!e.recurringEventId,
       });
     }
@@ -141,7 +144,7 @@ Deno.serve(async (req) => {
       const u = new URL(req.url);
       const from = u.searchParams.get("from")!, to = u.searchParams.get("to")!;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return json({ error: "from/to fehlen" }, 400);
-      return json({ events: await listEvents(from, to) });
+      return json({ events: await listEvents(me, from, to) });
     }
     if (req.method === "POST") {
       const ev = await createEvent(me, await req.json());
