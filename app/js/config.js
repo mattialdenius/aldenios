@@ -11,3 +11,5 @@ export const DEFAULT_PLACES = [
   { name: 'Torekov', lat: 56.425, lon: 12.6333 },
   { name: 'Rörum Strand', lat: 55.638, lon: 14.277 },
 ];
+// Öffentlicher Web-Push-Schlüssel (VAPID). Der private Schlüssel liegt nur im Supabase-Vault.
+export const VAPID_PUBLIC_KEY = 'BNPwuVLHGv0043oDHkwUEqFge5HDjKwcPWpjxQ0UU7qsqyWI1-10QKuXvzMdYBqh4_0AiQusDMPESmwGbYcnzs8';

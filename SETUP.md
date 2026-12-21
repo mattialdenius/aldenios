@@ -38,9 +38,9 @@ Die App läuft danach unter **https://mattialdenius.github.io/aldenios/**.
 3. **Authentication** → **URL Configuration**:
    - Site URL: `https://mattialdenius.github.io/aldenios/`
    - Redirect URLs: `https://mattialdenius.github.io/aldenios/**`
-4. **Edge Functions** bereitstellen: `calendar`, `meals` und `recipe-import` aus dem Ordner `supabase/functions`.
+4. **Edge Functions** bereitstellen: `calendar`, `meals`, `recipe-import` und `notify` aus dem Ordner `supabase/functions`.
    *(Erledigt von Claude am 17.12.2026.)* Per Kommandozeile ginge es so:
-   `npx supabase functions deploy calendar meals recipe-import --no-verify-jwt --project-ref DEIN-PROJEKT`
+   `npx supabase functions deploy calendar meals recipe-import notify --no-verify-jwt --project-ref DEIN-PROJEKT`
 5. **Edge Functions** → **Secrets** anlegen:
 
    | Name | Wert |
@@ -122,3 +122,10 @@ Auf Windows in Chrome oder Edge das Installieren-Symbol in der Adressleiste ankl
 - **Geburtstage** kommen aus der Geburtstagsliste in AldenIOs und aus Kalenderterminen, in deren Titel „Geburtstag“ oder „födelsedag“ steht (z. B. aus TimeTree).
   Die automatischen Geburtstage aus Google-Kontakten kann das Dienstkonto nicht lesen.
 - **Wetterort** lässt sich in der App über „Ort ändern“ umstellen, zum Beispiel im Urlaub. Das Briefing nutzt denselben Ort.
+
+## Benachrichtigungen bei neuen Familienterminen
+
+- `supabase/notify.sql` legt die Hinweise (`notices`), die Geräte (`push_subs`) und die Prüfung alle 10 Minuten an.
+- Im Vault liegen `notify_vapid_public`, `notify_vapid_private` (Web-Push-Schlüssel) und `notify_cron_key`. Der öffentliche Schlüssel steht zusätzlich in `app/js/config.js`.
+- Termine, die in AldenIOs im Kalender „Familie“ angelegt werden, melden sich sofort. Termine, die direkt in Google eingetragen werden, findet die Prüfung (Ersteller = Google-Konto aus `members`).
+- Auf jedem Gerät einmal einschalten: Avatar oben rechts → „Benachrichtigungen“ → „Einschalten“ (oder die Frage auf der Startseite). Am besten in der installierten App.

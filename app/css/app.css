@@ -427,3 +427,21 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .sown.matti { background: var(--matti); }
 .sown.malin { background: var(--malin); }
 .slegend { display: flex; align-items: center; gap: 8px; margin: 0 4px 10px; }
+
+/* Hinweise: neue Familientermine (wegklickbar) */
+.notices { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 4px; }
+.notice { display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 14px; border-radius: 20px; border-left: 4px solid var(--fam); animation: noticeIn .35s ease-out; }
+.notice .nicon, .pushask .nicon { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; color: var(--fam); background: var(--fam-bg); box-shadow: 0 1px 2px rgba(20,40,80,.08); }
+.notice .ntext { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; background: none; border: 0; padding: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.notice .ntext strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.notice .nclose { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.notice .nclose:hover, .notice .nclose:focus-visible { background: rgba(0,0,0,.06); color: inherit; }
+.notices .nall { align-self: flex-end; }
+@keyframes noticeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .notice { animation: none; } }
+.pushask { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px; border-radius: 20px; margin: 14px 0 4px; }
+.pushask .grow { flex: 1 1 180px; }
+.pushbox { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-top: 1px solid var(--line2, rgba(0,0,0,.08)); border-bottom: 1px solid var(--line2, rgba(0,0,0,.08)); margin: 8px 0 14px; }
+.pushbox p { margin: 0; }
+.pushbox h3 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0; }
+.pushbox .btnrow { justify-content: flex-start; }
