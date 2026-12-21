@@ -157,6 +157,8 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .danger { height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid #F1C4C4; background: var(--solid); color: var(--late-fg); font-weight: 600; font-size: 14px; }
 .seg { display: flex; padding: 4px; border-radius: 16px; background: var(--card); }
 .seg button { height: 36px; min-width: 44px; padding: 0 14px; border-radius: 12px; border: none; background: transparent; color: var(--text2); font-weight: 700; font-size: 13px; }
+.urgfilter { display: inline-flex; width: fit-content; margin: 8px 0 4px; padding: 3px; border-radius: 12px; }
+.urgfilter button { text-transform: capitalize; height: 28px; min-width: 0; padding: 0 11px; border-radius: 9px; font-size: 12px; }
 .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; box-shadow: 0 6px 14px -6px rgba(20,30,50,.5); }
 .avatar { width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--matti); color: #fff; font-weight: 800; font-size: 15px; box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
 .avatar.malin { background: var(--malin); }
