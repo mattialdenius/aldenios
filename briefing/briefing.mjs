@@ -161,10 +161,49 @@ function tasksFor(key, all) {
 }
 
 async function weather(loc) {
-  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=${encodeURIComponent(TZ)}&forecast_days=1`;
+  // past_days=1, damit auch die vergangene Nacht (gestern Abend bis heute früh) dabei ist.
+  const hourly = 'temperature_2m,soil_temperature_0cm,dew_point_2m,precipitation,snowfall,weather_code';
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=${hourly}&past_days=1&timezone=${encodeURIComponent(TZ)}&forecast_days=1`;
   const j = await (await fetch(u)).json();
   const d = j.daily;
-  return { code: d.weather_code[0], max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]), rain: d.precipitation_probability_max[0] };
+  const i = d.time.indexOf(today) >= 0 ? d.time.indexOf(today) : d.time.length - 1;
+  return {
+    code: d.weather_code[i], max: Math.round(d.temperature_2m_max[i]), min: Math.round(d.temperature_2m_min[i]), rain: d.precipitation_probability_max[i],
+    ...nightAndIce(j.hourly),
+  };
+}
+
+// Nacht = gestern 20:00 bis heute 8:00. Glätte wird für die Nacht und den Vormittag (bis 11:00) geprüft.
+// Faustregeln (kein amtlicher Wetterdienst):
+//   Glatteis: gefrierender Regen/Niesel (WMO 56, 57, 66, 67)
+//   Schneeglätte: Schneefall bei höchstens +1 °C
+//   überfrierende Nässe: Niederschlag in der Nacht und danach Luft oder Boden um/unter 0 °C
+//   Reifglätte: Boden unter 0 °C und Luft fast gesättigt (Taupunkt höchstens 1 K unter Lufttemperatur)
+export function nightAndIce(h) {
+  if (!h?.time?.length) return { night: null, ice: null };
+  const yest = new Date(today + 'T12:00:00Z'); yest.setUTCDate(yest.getUTCDate() - 1);
+  const y = yest.toISOString().slice(0, 10);
+  const idx = (from, to) => h.time.map((t, k) => (t >= from && t < to ? k : -1)).filter((k) => k >= 0);
+  const nightIdx = idx(`${y}T20:00`, `${today}T08:00`);
+  const riskIdx = idx(`${y}T20:00`, `${today}T11:00`);
+  const val = (key, k) => (h[key]?.[k] ?? null);
+  const temps = nightIdx.map((k) => val('temperature_2m', k)).filter((v) => v != null);
+  const night = temps.length ? Math.round(Math.min(...temps)) : null;
+  let ice = null, wet = false;
+  const rank = { glatteis: 4, schnee: 3, naesse: 2, reif: 1 };
+  const raise = (r) => { if (!ice || rank[r] > rank[ice]) ice = r; };
+  for (const k of riskIdx) {
+    const t = val('temperature_2m', k), soil = val('soil_temperature_0cm', k) ?? t, dew = val('dew_point_2m', k);
+    const pr = val('precipitation', k) ?? 0, sn = val('snowfall', k) ?? 0, code = val('weather_code', k);
+    if (t == null) continue;
+    const cold = Math.min(t, soil);
+    if ([56, 57, 66, 67].includes(code)) raise('glatteis');
+    if (sn > 0 && t <= 1) raise('schnee');
+    if (wet && cold <= 0) raise('naesse');
+    if (soil < 0 && dew != null && t - dew <= 1) raise('reif');
+    if (pr > 0 && cold > 0) wet = true;
+  }
+  return { night, ice };
 }
 
 const GREET = {
@@ -177,8 +216,8 @@ function compose(lang, key, name, evs, tasks, w, loc, food) {
   const dayTxt = new Intl.DateTimeFormat(L, { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const g = GREET[lang][new Date().getUTCDate() % GREET[lang].length];
   const t = lang === 'sv'
-    ? { today: 'Idag är det', ev: 'Dina händelser', none: 'Inga händelser idag – njut av dagen!', allday: 'heldag', work: 'jobb', fam: 'familj', tasks: 'Dina uppgifter idag', notasks: 'Inga uppgifter förfaller idag.', overdue: 'försenad sedan', urgent: 'brådskande', privat: 'privat', dienstlich: 'jobb', weather: 'Väder i', rain: 'nederbörd', food: 'Dagens mat', with: 'med', nofood: 'Ingen mat planerad än.', bye: 'Ha en fin dag! 💛' }
-    : { today: 'Heute ist', ev: 'Deine Termine', none: 'Heute keine Termine – genieß den Tag!', allday: 'ganztägig', work: 'dienstlich', fam: 'Familie', tasks: 'Deine Aufgaben heute', notasks: 'Heute ist keine Aufgabe fällig.', overdue: 'überfällig seit', urgent: 'dringend', privat: 'privat', dienstlich: 'dienstlich', weather: 'Wetter in', rain: 'Niederschlag', food: 'Essen heute', with: 'mit', nofood: 'Noch kein Essen geplant.', bye: 'Hab einen schönen Tag! 💛' };
+    ? { today: 'Idag är det', ev: 'Dina händelser', none: 'Inga händelser idag – njut av dagen!', allday: 'heldag', work: 'jobb', fam: 'familj', tasks: 'Dina uppgifter idag', notasks: 'Inga uppgifter förfaller idag.', overdue: 'försenad sedan', urgent: 'brådskande', privat: 'privat', dienstlich: 'jobb', weather: 'Väder i', rain: 'nederbörd', night: 'Kallast i natt', iceWarn: 'Risk för halka', noIce: 'Ingen halka väntas på vägarna.', ice: { glatteis: 'underkylt regn, ishalka', schnee: 'snöhalka', naesse: 'blöta vägar som fryser', reif: 'rimfrost' }, food: 'Dagens mat', with: 'med', nofood: 'Ingen mat planerad än.', bye: 'Ha en fin dag! 💛' }
+    : { today: 'Heute ist', ev: 'Deine Termine', none: 'Heute keine Termine – genieß den Tag!', allday: 'ganztägig', work: 'dienstlich', fam: 'Familie', tasks: 'Deine Aufgaben heute', notasks: 'Heute ist keine Aufgabe fällig.', overdue: 'überfällig seit', urgent: 'dringend', privat: 'privat', dienstlich: 'dienstlich', weather: 'Wetter in', rain: 'Niederschlag', night: 'Heute Nacht am kältesten', iceWarn: 'Achtung Glätte möglich', noIce: 'Keine Glätte auf den Straßen zu erwarten.', ice: { glatteis: 'gefrierender Regen, Glatteis', schnee: 'Schneeglätte', naesse: 'überfrierende Nässe', reif: 'Reifglätte' }, food: 'Essen heute', with: 'mit', nofood: 'Noch kein Essen geplant.', bye: 'Hab einen schönen Tag! 💛' };
   const lines = [`☀️ ${g}, ${name}!`, `${t.today} ${dayTxt}.`, ''];
   lines.push(`📅 ${t.ev}:`);
   if (!evs.length) lines.push(t.none);
@@ -197,7 +236,11 @@ function compose(lang, key, name, evs, tasks, w, loc, food) {
     const tags = [cat, x.urgency === 3 ? t.urgent : '', x.due < today ? `${t.overdue} ${dShort(x.due)}` : ''].filter(Boolean).join(', ');
     lines.push(`${x.due < today ? '⚠️' : '•'} ${x.title} (${tags})`);
   }
-  lines.push('', `🌤️ ${t.weather} ${loc.name}: ${weatherText(w.code, lang)}, ${w.max}° / ${w.min}°, ${t.rain} ${w.rain ?? 0} %`, '');
+  lines.push('', `🌤️ ${t.weather} ${loc.name}: ${weatherText(w.code, lang)}, ${w.max}° / ${w.min}°, ${t.rain} ${w.rain ?? 0} %`);
+  if (w.night != null) lines.push(`🌙 ${t.night}: ${w.night}°`);
+  if (w.ice) lines.push(`🧊 ${t.iceWarn}: ${t.ice[w.ice]}!`);
+  else if (w.night != null) lines.push(t.noIce);
+  lines.push('');
   if (food && food.main.length + food.sides.length) {
     const main = food.main.join(', ') || food.sides.shift();
     lines.push(`🍽️ ${t.food}: ${main}${food.sides.length ? ` ${t.with} ${food.sides.join(', ')}` : ''}`);
