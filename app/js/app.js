@@ -567,9 +567,11 @@ function taskCard(x, withCat = false) {
     ${canEdit ? `<div class="acts"><button class="iconbtn ghost" data-a="move" data-v="${x.id}" aria-label="${t().move}">${I.move}</button><button class="iconbtn ghost" data-a="edittask" data-v="${x.id}" aria-label="${t().edit}">${I.edit}</button></div>` : ''}</div>${subHtml}</article>`;
 }
 
+// Zeitspanne eines Termins, z. B. „14:15–16:35“ (ohne Dauer nur der Beginn)
+const evSpan = (e) => (e.time && e.durationMin > 0 ? `${e.time}–${endTime(e.time, e.durationMin)}` : e.time);
 function evLine(e) {
   if (e.task) return `<div class="we"><span class="d d-task" style="--c:${e.color}"></span><span class="tm small">${esc(t().taskWord)}</span><span class="wtask"><span>${esc(e.title)}</span><span class="tag cat" style="--c:${e.color}">${esc(e.catLabel)}</span></span></div>`;
-  return `<div class="we ${canEditEv(e) ? 'evedit' : ''}" ${evAttrs(e)}><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
+  return `<div class="we ${canEditEv(e) ? 'evedit' : ''}" ${evAttrs(e)}><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : evSpan(e) || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
 }
 // Essenszeile im Kalender: Bild (oder Symbol) + Gericht, ein Tipp öffnet „Was gibt es?“
 function mealLine(d) {
@@ -610,7 +612,7 @@ function viewCal() {
     const cells = [];
     for (let d = start; d <= end; d = addDays(d, 1)) {
       const evs = calEntriesOn(d), n = evs?.length || 0;
-      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me ${e.task ? 'me-task' : ''}">${evDot(e)}<span class="mt">${e.bday || e.task ? '' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
+      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me ${e.task ? 'me-task' : ''} ${e.time ? 'me-timed' : ''}">${evDot(e)}<span class="mt">${e.time ? `<b>${evSpan(e)}</b>` : ''}${esc(e.title)}</span></div>`).join('')
         + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
       const meal = mealOn(d), mealName = meal ? mealText(meal)?.main : '';
       const dots = `<div class="mdots">${mealName ? '<span class="d d-meal"></span>' : ''}${(evs ?? []).slice(0, 4).map(evDot).join('')}</div>`;
