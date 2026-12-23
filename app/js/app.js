@@ -640,21 +640,45 @@ function viewCal() {
     body: '',
   };
 }
+// Endzeit und Dauer eines Termins hängen zusammen: Ende = Uhrzeit + Dauer
+const toMin = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+const endTime = (start, dur) => { const m = (toMin(start) + dur) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+const endsNextDay = (start, dur) => !!start && toMin(start) + dur >= 1440;
+const durLabel = (m) => { const L = t(); return m < 60 ? m + ' ' + L.min : m % 60 ? `${Math.floor(m / 60)} ${L.hours} ${m % 60} ${L.min}` : m / 60 + ' ' + L.hours; };
+// Felder im Termin-Formular abgleichen: Neue Endzeit bestimmt die Dauer; neue Uhrzeit oder Dauer verschiebt das Ende
+function syncEventTimes(form, changed) {
+  const { time, end, durationMin } = form;
+  if (changed === 'end' && time.value && end.value) {
+    // Ende vor (oder gleich) der Uhrzeit heißt: am nächsten Tag
+    const dur = (toMin(end.value) - toMin(time.value) + 1440) % 1440 || 1440;
+    const opts = [...durationMin.options];
+    opts.find((o) => 'custom' in o.dataset)?.remove();
+    if (!opts.some((o) => Number(o.value) === dur && !('custom' in o.dataset))) {
+      const o = new Option(durLabel(dur), dur); o.dataset.custom = '';
+      durationMin.add(o, [...durationMin.options].find((x) => Number(x.value) > dur) || null);
+    }
+    durationMin.value = dur;
+  } else if (changed !== 'end') end.value = time.value ? endTime(time.value, Number(durationMin.value)) : '';
+  end.disabled = !time.value;
+  form.querySelector('[data-nextday]').hidden = !endsNextDay(time.value, Number(durationMin.value));
+}
 function eventForm(date = today(), inDialog = false, ev = null) {
   const L = t(), cal = ev ? ev.cal : 'familie';
   // Dauer des Termins vorauswählen; ungewöhnliche Dauer als eigene Auswahl
   const durs = [30, 60, 90, 120, 180, 240], dur = ev?.durationMin || 60;
   if (!durs.includes(dur) && dur > 0) durs.push(dur), durs.sort((a, b) => a - b);
-  const durLabel = (m) => (m < 60 ? m + ' ' + L.min : m % 60 ? `${Math.floor(m / 60)} ${L.hours} ${m % 60} ${L.min}` : m / 60 + ' ' + L.hours);
+  const start = ev?.time ?? '';
   const cals = [['familie', L.family], [S.me.key, `${L.mine} (${S.me.name})`]];
   if (ev && cal !== 'familie' && cal !== S.me.key) cals.push([cal, memberName(cal)]);
   return `<form class="form" data-form="event" ${ev ? `data-id="${esc(ev.id)}" data-cal="${esc(ev.cal)}" data-days="${ev.allDay ? Math.round((parse(ev.end) - parse(ev.start)) / 864e5) : 1}"` : ''}>
     <label class="field">${L.fTitle}<input name="title" required maxlength="200" value="${esc(ev?.title ?? '')}"></label>
-    <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label><label class="field">${L.fTime}<input type="time" name="time" value="${esc(ev?.time ?? '')}"></label></div>
+    <label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label>
+    <div class="cols pair"><label class="field">${L.fStart}<input type="time" name="time" value="${esc(start)}"></label><label class="field">${L.fEnd}<input type="time" name="end" value="${start ? endTime(start, dur) : ''}" ${start ? '' : 'disabled'}></label></div>
+    <div class="small muted" data-nextday ${endsNextDay(start, dur) ? '' : 'hidden'}>${L.endsNextDay}</div>
     <div class="cols"><label class="field">${L.fDuration}<select name="durationMin">${durs.map((m) => `<option value="${m}" ${m === dur ? 'selected' : ''}>${durLabel(m)}</option>`).join('')}</select></label>
     <label class="field">${L.fCal}<select name="cal" ${ev?.recurring ? 'disabled' : ''}>${cals.map(([k, n]) => `<option value="${esc(k)}" ${k === cal ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
     <label class="checkline"><input type="checkbox" name="work" ${ev?.work ? 'checked' : ''}>${L.work}</label>
-    <div class="small muted">${L.allDay}: ${L.fTime} ${S.lang === 'sv' ? 'tom' : 'leer lassen'}.</div>
+    <div class="small muted">${L.allDayHint}</div>
     ${ev?.recurring ? `<div class="small muted">${L.recurringNote}</div>` : ''}
     ${inDialog ? `<div class="btnrow">${ev ? `<button type="button" class="danger left" data-a="evdel" data-v="${esc(evKey(ev))}">${L.delete}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>` : `<button class="primary" type="submit">${L.save}</button>`}
     <div class="small muted">${L.syncNote}</div>
@@ -942,6 +966,14 @@ document.addEventListener('click', (ev) => {
   const fn = A[el.dataset.a]; if (!fn) return;
   ev.preventDefault();
   Promise.resolve(fn(el.dataset.v, el)).catch(fail);
+});
+document.addEventListener('input', (ev) => {
+  const form = ev.target.closest('form[data-form=event]');
+  if (form && ['time', 'end', 'durationMin'].includes(ev.target.name)) syncEventTimes(form, ev.target.name);
+});
+// Geleerte Endzeit beim Verlassen des Feldes wieder aus der Dauer füllen
+document.addEventListener('focusout', (ev) => {
+  if (ev.target.name === 'end' && !ev.target.value && ev.target.closest('form[data-form=event]')) syncEventTimes(ev.target.form, 'durationMin');
 });
 document.addEventListener('submit', async (ev) => {
   const form = ev.target.closest('form[data-form]'); if (!form) return;

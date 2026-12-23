@@ -259,6 +259,8 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .field textarea { min-height: 96px; resize: vertical; }
 .cols { display: flex; gap: 10px; flex-wrap: wrap; }
 .cols > * { flex: 1 1 140px; }
+.cols.pair > * { flex: 1 1 0; min-width: 0; }
+.field input:disabled { opacity: .5; }
 .checkline { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
 .checkline input { width: 20px; height: 20px; accent-color: var(--accent); }
 .repbtn { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; }
