@@ -567,9 +567,11 @@ function taskCard(x, withCat = false) {
     ${canEdit ? `<div class="acts"><button class="iconbtn ghost" data-a="move" data-v="${x.id}" aria-label="${t().move}">${I.move}</button><button class="iconbtn ghost" data-a="edittask" data-v="${x.id}" aria-label="${t().edit}">${I.edit}</button></div>` : ''}</div>${subHtml}</article>`;
 }
 
+// Zeitspanne eines Termins, z. B. „14:15–16:35“ (ohne Dauer nur der Beginn)
+const evSpan = (e) => (e.time && e.durationMin > 0 ? `${e.time}–${endTime(e.time, e.durationMin)}` : e.time);
 function evLine(e) {
   if (e.task) return `<div class="we"><span class="d d-task" style="--c:${e.color}"></span><span class="tm small">${esc(t().taskWord)}</span><span class="wtask"><span>${esc(e.title)}</span><span class="tag cat" style="--c:${e.color}">${esc(e.catLabel)}</span></span></div>`;
-  return `<div class="we ${canEditEv(e) ? 'evedit' : ''}" ${evAttrs(e)}><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : e.time || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
+  return `<div class="we ${canEditEv(e) ? 'evedit' : ''}" ${evAttrs(e)}><span class="d b-${esc(e.cal)}"></span><span class="tm">${e.bday ? `<span class="bdicon">${I.gift}</span>` : evSpan(e) || t().allDay}</span><span>${esc(e.title)}${e.work ? ` <span class="tag t-work">${t().work}</span>` : ''}</span></div>`;
 }
 // Essenszeile im Kalender: Bild (oder Symbol) + Gericht, ein Tipp öffnet „Was gibt es?“
 function mealLine(d) {
@@ -610,7 +612,7 @@ function viewCal() {
     const cells = [];
     for (let d = start; d <= end; d = addDays(d, 1)) {
       const evs = calEntriesOn(d), n = evs?.length || 0;
-      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me ${e.task ? 'me-task' : ''}">${evDot(e)}<span class="mt">${e.bday || e.task ? '' : e.time ? `<b>${e.time}</b> ` : ''}${esc(e.title)}</span></div>`).join('')
+      const items = evs === null ? '' : evs.slice(0, 3).map((e) => `<div class="me ${e.task ? 'me-task' : ''} ${e.time ? 'me-timed' : ''}">${evDot(e)}<span class="mt">${e.time ? `<b>${evSpan(e)}</b>` : ''}${esc(e.title)}</span></div>`).join('')
         + (n > 3 ? `<div class="more">+${n - 3}</div>` : '');
       const meal = mealOn(d), mealName = meal ? mealText(meal)?.main : '';
       const dots = `<div class="mdots">${mealName ? '<span class="d d-meal"></span>' : ''}${(evs ?? []).slice(0, 4).map(evDot).join('')}</div>`;
@@ -640,21 +642,45 @@ function viewCal() {
     body: '',
   };
 }
+// Endzeit und Dauer eines Termins hängen zusammen: Ende = Uhrzeit + Dauer
+const toMin = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+const endTime = (start, dur) => { const m = (toMin(start) + dur) % 1440; return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`; };
+const endsNextDay = (start, dur) => !!start && toMin(start) + dur >= 1440;
+const durLabel = (m) => { const L = t(); return m < 60 ? m + ' ' + L.min : m % 60 ? `${Math.floor(m / 60)} ${L.hours} ${m % 60} ${L.min}` : m / 60 + ' ' + L.hours; };
+// Felder im Termin-Formular abgleichen: Neue Endzeit bestimmt die Dauer; neue Uhrzeit oder Dauer verschiebt das Ende
+function syncEventTimes(form, changed) {
+  const { time, end, durationMin } = form;
+  if (changed === 'end' && time.value && end.value) {
+    // Ende vor (oder gleich) der Uhrzeit heißt: am nächsten Tag
+    const dur = (toMin(end.value) - toMin(time.value) + 1440) % 1440 || 1440;
+    const opts = [...durationMin.options];
+    opts.find((o) => 'custom' in o.dataset)?.remove();
+    if (!opts.some((o) => Number(o.value) === dur && !('custom' in o.dataset))) {
+      const o = new Option(durLabel(dur), dur); o.dataset.custom = '';
+      durationMin.add(o, [...durationMin.options].find((x) => Number(x.value) > dur) || null);
+    }
+    durationMin.value = dur;
+  } else if (changed !== 'end') end.value = time.value ? endTime(time.value, Number(durationMin.value)) : '';
+  end.disabled = !time.value;
+  form.querySelector('[data-nextday]').hidden = !endsNextDay(time.value, Number(durationMin.value));
+}
 function eventForm(date = today(), inDialog = false, ev = null) {
   const L = t(), cal = ev ? ev.cal : 'familie';
   // Dauer des Termins vorauswählen; ungewöhnliche Dauer als eigene Auswahl
   const durs = [30, 60, 90, 120, 180, 240], dur = ev?.durationMin || 60;
   if (!durs.includes(dur) && dur > 0) durs.push(dur), durs.sort((a, b) => a - b);
-  const durLabel = (m) => (m < 60 ? m + ' ' + L.min : m % 60 ? `${Math.floor(m / 60)} ${L.hours} ${m % 60} ${L.min}` : m / 60 + ' ' + L.hours);
+  const start = ev?.time ?? '';
   const cals = [['familie', L.family], [S.me.key, `${L.mine} (${S.me.name})`]];
   if (ev && cal !== 'familie' && cal !== S.me.key) cals.push([cal, memberName(cal)]);
   return `<form class="form" data-form="event" ${ev ? `data-id="${esc(ev.id)}" data-cal="${esc(ev.cal)}" data-days="${ev.allDay ? Math.round((parse(ev.end) - parse(ev.start)) / 864e5) : 1}"` : ''}>
     <label class="field">${L.fTitle}<input name="title" required maxlength="200" value="${esc(ev?.title ?? '')}"></label>
-    <div class="cols"><label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label><label class="field">${L.fTime}<input type="time" name="time" value="${esc(ev?.time ?? '')}"></label></div>
+    <label class="field">${L.fDate}<input type="date" name="date" required value="${date}"></label>
+    <div class="cols pair"><label class="field">${L.fStart}<input type="time" name="time" value="${esc(start)}"></label><label class="field">${L.fEnd}<input type="time" name="end" value="${start ? endTime(start, dur) : ''}" ${start ? '' : 'disabled'}></label></div>
+    <div class="small muted" data-nextday ${endsNextDay(start, dur) ? '' : 'hidden'}>${L.endsNextDay}</div>
     <div class="cols"><label class="field">${L.fDuration}<select name="durationMin">${durs.map((m) => `<option value="${m}" ${m === dur ? 'selected' : ''}>${durLabel(m)}</option>`).join('')}</select></label>
     <label class="field">${L.fCal}<select name="cal" ${ev?.recurring ? 'disabled' : ''}>${cals.map(([k, n]) => `<option value="${esc(k)}" ${k === cal ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label></div>
     <label class="checkline"><input type="checkbox" name="work" ${ev?.work ? 'checked' : ''}>${L.work}</label>
-    <div class="small muted">${L.allDay}: ${L.fTime} ${S.lang === 'sv' ? 'tom' : 'leer lassen'}.</div>
+    <div class="small muted">${L.allDayHint}</div>
     ${ev?.recurring ? `<div class="small muted">${L.recurringNote}</div>` : ''}
     ${inDialog ? `<div class="btnrow">${ev ? `<button type="button" class="danger left" data-a="evdel" data-v="${esc(evKey(ev))}">${L.delete}</button>` : ''}<button type="button" class="secondary" data-a="closedlg">${L.cancel}</button><button class="primary" type="submit">${L.save}</button></div>` : `<button class="primary" type="submit">${L.save}</button>`}
     <div class="small muted">${L.syncNote}</div>
@@ -942,6 +968,14 @@ document.addEventListener('click', (ev) => {
   const fn = A[el.dataset.a]; if (!fn) return;
   ev.preventDefault();
   Promise.resolve(fn(el.dataset.v, el)).catch(fail);
+});
+document.addEventListener('input', (ev) => {
+  const form = ev.target.closest('form[data-form=event]');
+  if (form && ['time', 'end', 'durationMin'].includes(ev.target.name)) syncEventTimes(form, ev.target.name);
+});
+// Geleerte Endzeit beim Verlassen des Feldes wieder aus der Dauer füllen
+document.addEventListener('focusout', (ev) => {
+  if (ev.target.name === 'end' && !ev.target.value && ev.target.closest('form[data-form=event]')) syncEventTimes(ev.target.form, 'durationMin');
 });
 document.addEventListener('submit', async (ev) => {
   const form = ev.target.closest('form[data-form]'); if (!form) return;
