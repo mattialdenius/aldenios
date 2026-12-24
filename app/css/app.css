@@ -157,6 +157,9 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .mini:first-child { border-top: none; }
 .mini .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 10px; }
 .mini .title { font-weight: 600; overflow-wrap: anywhere; }
+.tasklink { cursor: pointer; border-radius: 12px; transition: background .15s; }
+.tasklink:focus-visible { background: var(--soft); }
+@media (hover: hover) { .tasklink:hover { background: var(--soft); } }
 .check { width: 44px; height: 44px; flex-shrink: 0; border: none; background: transparent; display: grid; place-items: center; padding: 0; }
 .check span { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--off); display: grid; place-items: center; background: var(--solid); transition: background .2s, border-color .2s; }
 .check.on span { border-color: var(--ok); background: var(--ok); }
@@ -177,6 +180,9 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .iconbtn:disabled { background: transparent; color: var(--off); cursor: default; }
 .iconbtn.ghost { background: transparent; border-color: transparent; }
 .task { padding: 10px 12px 14px 6px; gap: 8px; }
+.task { scroll-margin-top: 80px; }
+.task.flash { animation: taskflash 2s ease-out; }
+@keyframes taskflash { 0%, 50% { outline: 3px solid var(--link); outline-offset: 2px; } 100% { outline: 3px solid transparent; outline-offset: 2px; } }
 .task .head { display: flex; gap: 6px; align-items: flex-start; }
 .task .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .task .title { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
