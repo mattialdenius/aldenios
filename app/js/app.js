@@ -521,7 +521,7 @@ function urgentCard() {
     const pct = Math.round((subs.filter((s) => s.done).length / subs.length) * 100);
     return `<div class="progress mini-progress" role="img" aria-label="${pct} %"><div class="track"><div class="fill" style="width:${pct}%"></div></div><span class="small muted">${pct} %</span></div>`;
   };
-  const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, true)}${bar(x)}</div></div>`).join('')
+  const items = open.length ? open.map((x) => `<div class="mini">${checkBtn(x)}<div class="body tasklink" data-a="opentask" data-v="${x.id}" role="button" tabindex="0" aria-label="${esc(L.openTask + ': ' + x.title)}"><div class="title">${esc(x.title)}</div>${chips(x, true)}${bar(x)}</div></div>`).join('')
     : `<div class="muted">${L.nothingUrgent}</div>`;
   const fbtn = (v, label) => `<button data-a="urgfilter" data-v="${v}" aria-pressed="${S.urgFilter === v}">${esc(label)}</button>`;
   const filter = `<div class="seg glass urgfilter" role="group" aria-label="${esc(L.showTasks)}">${fbtn('all', L.fAll)}${fbtn('privat', L.privat)}${fbtn('dienstlich', L.dienstlich)}</div>`;
@@ -563,7 +563,7 @@ function taskCard(x, withCat = false) {
   const subHtml = subs.length ? `<div class="subs"><div class="progress"><div class="track"><div class="fill" style="width:${pct}%"></div></div><b class="small">${pct} %</b></div>
     ${subs.map((s) => `<button class="sub ${s.done ? 'on' : ''}" data-a="subtoggle" data-v="${s.id}" aria-pressed="${s.done}"><i>${s.done ? I.check(14) : ''}</i><span>${esc(s.title)}</span></button>`).join('')}</div>` : '';
   const cat = withCat ? listsFor().find((k) => k.id === taskListId(x)) : null;
-  return `<article class="card task tilt" ${withCat ? `style="--c:${listColor(cat || x)}"` : ''}><div class="head">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, false, withCat)}</div>
+  return `<article class="card task tilt" data-task="${x.id}" ${withCat ? `style="--c:${listColor(cat || x)}"` : ''}><div class="head">${checkBtn(x)}<div class="body"><div class="title">${esc(x.title)}</div>${chips(x, false, withCat)}</div>
     ${canEdit ? `<div class="acts"><button class="iconbtn ghost" data-a="move" data-v="${x.id}" aria-label="${t().move}">${I.move}</button><button class="iconbtn ghost" data-a="edittask" data-v="${x.id}" aria-label="${t().edit}">${I.edit}</button></div>` : ''}</div>${subHtml}</article>`;
 }
 
@@ -747,6 +747,13 @@ const A = {
   sort: (v) => { S.sort = v; localStorage.setItem('sort', v); render(); },
   urgfilter: (v) => { S.urgFilter = v; localStorage.setItem('urgFilter', v); render(); },
   toggle: (id) => toggleTask(id),
+  // Von „Heute“ zur Aufgabe im Tab „Aufgaben“: „Alle Aufgaben“ zeigen, hinscrollen und kurz hervorheben
+  opentask: async (id) => {
+    S.list = ALL; sessionStorage.setItem('list', ALL);
+    await A.tab('tasks');
+    const card = document.querySelector(`[data-task="${CSS.escape(id)}"]`); if (!card) return;
+    card.scrollIntoView({ block: 'start' }); card.classList.add('flash');
+  },
   subtoggle: async (id) => {
     const s = S.subs.find((x) => x.id === id); if (!s) return;
     s.done = !s.done; render();
