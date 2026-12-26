@@ -104,20 +104,22 @@ async function shrinkImage(file, max = 1600) {
 
 export function setupFood(ctx) {
   const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, $dlg } = ctx;
+  const { online, loadFail } = ctx;
   const L = () => FT[S.lang] ?? FT.de;
   const typeLabel = (k) => L().types[k] ?? k;
-  S.food = { recipes: [], cooked: new Map(), loaded: false, error: false, q: '', type: 'all', sort: localStorage.getItem('rsort') || 'name', serv: null,
+  S.food = { recipes: [], cooked: new Map(), loaded: false, fresh: false, error: false, q: '', type: 'all', sort: localStorage.getItem('rsort') || 'name', serv: null,
     sub: ['recipes', 'shop', 'wish'].includes(sessionStorage.getItem('fsub')) ? sessionStorage.getItem('fsub') : 'recipes' };
   const F = S.food;
   let pendingDelete = null;
 
   async function loadFood() {
+    if (!online()) { F.error = !F.loaded; return false; }
     const [r, d] = await Promise.all([
       sb.from('recipes').select('*').order('name'),
       sb.from('meal_dishes').select('recipe_id,date').not('recipe_id', 'is', null).lte('date', today()),
     ]);
-    if (r.error) { console.error(r.error); F.error = true; return; }
-    F.error = false; F.loaded = true; F.recipes = r.data;
+    if (r.error || d.error) { F.error = !F.loaded; return loadFail(r.error || d.error); }
+    F.error = false; F.loaded = true; F.fresh = true; F.recipes = r.data;
     F.cooked = new Map();
     for (const x of d.data ?? []) {
       const c = F.cooked.get(x.recipe_id) ?? { n: 0, last: '' };
@@ -125,6 +127,7 @@ export function setupFood(ctx) {
       F.cooked.set(x.recipe_id, c);
     }
     await imageUrls(F.recipes.map((x) => x.image_path));
+    return true;
   }
 
   // ---------- Liste ----------

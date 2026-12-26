@@ -1,15 +1,35 @@
 // AldenIOs – Familien-Dashboard
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from './vendor/supabase.js'; // liegt der App bei, damit sie auch ohne Netz startet
 import { SUPABASE_URL, SUPABASE_ANON_KEY, DEFAULT_LOCATION, DEFAULT_PLACES, VAPID_PUBLIC_KEY } from './config.js';
 import { T, WEATHER } from './i18n.js';
 import { setupFood } from './food.js';
 import { setupShop } from './shop.js';
 import { setupMarks } from './marks.js';
+import { readSnapshot, writeSnapshot, clearSnapshot } from './store.js';
 
 const $app = document.getElementById('app');
 const $dlg = document.getElementById('dlg');
 const configured = !SUPABASE_URL.includes('DEIN-PROJEKT') && !SUPABASE_ANON_KEY.includes('DEIN_');
-const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+const online = () => navigator.onLine !== false;
+// Alle Abfragen laufen hierüber: Lesen bricht bei hängendem Netz nach 15 s ab, und Änderungen werden gezählt (siehe steady)
+let writes = 0, writing = 0;
+async function netFetch(input, init = {}) {
+  const url = String(input?.url ?? input), method = (init.method || 'GET').toUpperCase();
+  const auth = url.includes('/auth/v1/token');
+  // Anmeldung erst erneuern, wenn wieder Netz da ist: Fehlversuche würden sie danach eine Minute lang sperren
+  if (auth && !online()) await new Promise((ok) => window.addEventListener('online', ok, { once: true }));
+  const read = method === 'GET' || auth || url.includes('/rpc/my_key');
+  if (!read) { writes++; writing++; }
+  try {
+    return await fetch(input, read && !init.signal ? { ...init, signal: AbortSignal.timeout(15e3) } : init);
+  } catch (e) {
+    throw e?.name === 'TimeoutError' ? new DOMException('Timeout', 'AbortError') : e; // AbortError: supabase-js wiederholt nicht
+  } finally { if (!read) { writes++; writing--; } }
+}
+const AUTH_KEY = `sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`; // Standardname von supabase-js
+const sb = configured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: AUTH_KEY }, global: { fetch: netFetch } }) : null;
+// Wer ist auf diesem Gerät angemeldet? Geht auch ohne Netz.
+function storedUid() { try { return JSON.parse(localStorage.getItem(AUTH_KEY))?.user?.id ?? null; } catch { return null; } }
 
 // ---------- Zustand ----------
 const S = {
@@ -20,6 +40,8 @@ const S = {
   urgFilter: ['all', 'privat', 'dienstlich'].includes(localStorage.getItem('urgFilter')) ? localStorage.getItem('urgFilter') : 'all',
   tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION, places: DEFAULT_PLACES,
   notices: [], push: 'off',
+  // Abgleich: stale = null (aktuell) | 'offline' | 'error'; syncAt = letzter vollständiger Abgleich; live = in dieser Sitzung verbunden
+  stale: null, syncing: false, syncAt: null, live: false,
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
   // Wettervorschau: wie viele der nächsten Tage gezeigt werden (1–7, bleibt auf dem Gerät gespeichert)
   wxDays: [1, 2, 3, 4, 5, 6, 7].includes(Number(localStorage.getItem('wxDays'))) ? Number(localStorage.getItem('wxDays')) : 7,
@@ -44,8 +66,21 @@ function addInterval(s, n, unit) {
 const fmt = (s, opts) => parse(s).toLocaleDateString(t().locale, opts);
 const mondayOf = (s) => { const d = parse(s); const wd = (d.getDay() + 6) % 7; return addDays(s, -wd); };
 let toastTimer;
-function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600); }
-function fail(e) { console.error(e); toast(navigator.onLine ? (e?.message || String(e)) : t().offline); }
+function toast(msg) { 
+  const el = document.getElementById('toast'); el.textContent = msg;
+  // Als Popover liegt der Hinweis auch über einem offenen Fenster
+  if (el.showPopover) { el.popover = 'manual'; if (el.matches(':popover-open')) el.hidePopover(); el.showPopover(); }
+  el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+const isNet = (e) => !online() || /failed to fetch|load failed|network|abort|timeout/i.test(`${e?.name} ${e?.message ?? e}`);
+function fail(e) { console.error(e); toast(isNet(e) ? t().offline : (e?.message || String(e))); }
+// Fehler beim Laden im Hintergrund: kein Hinweis-Pop-up, die Statuszeile zeigt den Stand
+let netFailed = false;
+function loadFail(e) { console.error(e); if (isNet(e)) netFailed = true; return false; }
+// Hat jemand während des Ladens etwas geändert (z. B. abgehakt), noch einmal laden, damit der alte Stand es nicht überschreibt
+async function steady(load) {
+  for (let i = 0; ; i++) { const n = writes, ok = await load(); if (i === 2 || (n === writes && !writing)) return ok; }
+}
 
 const I = {
   bell: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>',
@@ -136,8 +171,9 @@ const ownerKey = (task) => task.owner || 'familie';
 // ---------- Daten laden ----------
 async function fnFetch(name, params, opts = {}) {
   const { data: { session } } = await sb.auth.getSession();
+  if (!session) throw new Error(t().offline);
   const url = `${SUPABASE_URL}/functions/v1/${name}${params ? '?' + new URLSearchParams(params) : ''}`;
-  const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  const r = await netFetch(url, { ...opts, headers: { Authorization: `Bearer ${session.access_token}`, apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Fehler ${r.status}`);
   return j;
@@ -146,18 +182,20 @@ async function fnFetch(name, params, opts = {}) {
 async function loadTasks() {
   const since = new Date(Date.now() - 7 * 864e5).toISOString();
   const { data, error } = await sb.from('tasks').select('*').or(`done.eq.false,done_at.gte.${since}`);
-  if (error) return fail(error);
-  S.tasks = data;
+  if (error) return loadFail(error);
   const ids = data.map((x) => x.id);
+  let subs = [];
   if (ids.length) {
-    const { data: subs, error: e2 } = await sb.from('subtasks').select('*').in('task_id', ids).order('position');
-    if (e2) return fail(e2);
-    S.subs = subs;
-  } else S.subs = [];
+    const r = await sb.from('subtasks').select('*').in('task_id', ids).order('position');
+    if (r.error) return loadFail(r.error);
+    subs = r.data;
+  }
+  S.tasks = data; S.subs = subs;
+  return true;
 }
 
 async function loadEvents(from, to) {
-  if (S.evRanges.some((r) => r.from <= from && r.to >= to && Date.now() - r.at < 5 * 60e3)) return;
+  if (S.evRanges.some((r) => r.from <= from && r.to >= to && Date.now() - r.at < 5 * 60e3)) return true;
   try {
     const j = await fnFetch('calendar', { from: addDays(from, -1), to: addDays(to, 1) });
     const list = [];
@@ -173,9 +211,11 @@ async function loadEvents(from, to) {
     }
     S.evRanges = S.evRanges.filter((r) => !(r.from >= from && r.to <= to));
     S.evRanges.push({ from, to, list, at: Date.now() });
-    S.evError = false;
-  } catch (e) { console.error(e); S.evError = true; }
+    S.evError = false; return true;
+  } catch (e) { S.evError = true; return loadFail(e); }
 }
+// Geladene Termine bleiben sichtbar, gelten aber als veraltet und werden beim nächsten Laden ersetzt
+const expireEvents = () => { for (const r of S.evRanges) r.at = 0; };
 function eventsOn(date) {
   const r = [...S.evRanges].reverse().find((x) => x.from <= date && x.to >= date);
   if (!r) return null;
@@ -198,6 +238,7 @@ function birthdaysOn(date) {
 
 // Rezeptbilder liegen im privaten Speicher; die Adressen gelten nur befristet und werden pro Sitzung gemerkt.
 const imgUrls = new Map();
+let oldImgUrls = new Map(); // aus dem letzten Stand: abgelaufen, aber der Service Worker erkennt das Bild daran
 async function imageUrls(paths) {
   const missing = [...new Set(paths.filter((p) => p && !imgUrls.has(p)))];
   if (missing.length) {
@@ -206,14 +247,15 @@ async function imageUrls(paths) {
     for (const x of data ?? []) if (x.signedUrl) imgUrls.set(x.path, x.signedUrl);
   }
 }
-const imgUrl = (path) => (path ? imgUrls.get(path) ?? null : null);
+const imgUrl = (path) => (path ? imgUrls.get(path) ?? oldImgUrls.get(path) ?? null : null);
 
 // Essensplan für einen Zeitraum laden (Standard: gestern bis in drei Wochen) und in S.meals einsortieren
 async function loadMeals(from = addDays(today(), -1), to = addDays(today(), 21)) {
+  if (!online()) return loadFail(new Error('offline'));
   const { data, error } = await sb.from('meal_days')
     .select('date,notes,meal_dishes(position,label,recipe_id,recipe:recipes(id,name,type,image_path))')
     .gte('date', from).lte('date', to);
-  if (error) { console.error(error); S.mealError = true; return; }
+  if (error) { S.mealError = true; return loadFail(error); }
   S.mealError = false;
   const fresh = data.map((d) => {
     const out = { date: d.date, main: [], sides: [], other: [], notes: d.notes || '', image: null, dishes: [] };
@@ -230,6 +272,7 @@ async function loadMeals(from = addDays(today(), -1), to = addDays(today(), 21))
   });
   S.meals = [...S.meals.filter((m) => m.date < from || m.date > to), ...fresh];
   await imageUrls(fresh.map((m) => m.image));
+  return true;
 }
 const mealOn = (date) => S.meals.find((m) => m.date === date);
 
@@ -244,8 +287,13 @@ async function loadWeather() {
   const L = S.location;
   try {
     const u = `https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=8`;
-    S.weather = await (await fetch(u)).json(); S.weatherError = false;
-  } catch (e) { console.error(e); S.weatherError = true; }
+    const r = await netFetch(u); if (!r.ok) throw new Error(`Open-Meteo ${r.status}`);
+    S.weather = await r.json(); S.weatherOf = `${L.lat},${L.lon}`; S.weatherError = false; return true;
+  } catch (e) {
+    S.weatherError = true;
+    if (S.weatherOf !== `${L.lat},${L.lon}`) S.weather = null; // nie das Wetter eines anderen Orts zeigen
+    return loadFail(e);
+  }
 }
 async function loadBirthdays() {
   const { data, error } = await sb.from('birthdays').select('*');
@@ -282,6 +330,7 @@ function noticeBar() {
   return S.notices.length ? `<div class="notices">${items}${all}</div>` : '';
 }
 async function markRead(ids) {
+  if (!online()) return;
   const before = S.notices;
   S.notices = S.notices.filter((n) => !ids.includes(n.id)); render(); syncBadge();
   const { error } = await sb.from('notices').update({ read_at: new Date().toISOString() }).in('id', ids);
@@ -336,10 +385,89 @@ function pushSection() {
 const pushAskCard = () => (S.push === 'off' && pushSupported() && Notification.permission === 'default' && !localStorage.getItem('push')
   ? `<section class="pushask glass"><span class="nicon">${I.bell}</span><span class="grow">${esc(t().pushAsk)}</span><button class="secondary" data-a="pushlater">${t().pushLater}</button><button class="primary" data-a="pushon">${t().pushEnable}</button></section>` : '');
 
+// Alles neu laden. Bis dahin (und wenn es nicht klappt) bleibt der letzte Stand sichtbar.
 async function loadAll() {
   const from = today(), to = addDays(from, 6);
-  await Promise.all([loadTasks(), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(), loadBirthdays(), loadNotices(), S.tab === 'cal' ? loadCal() : null, S.tab === 'food' ? loadFoodTab() : null]);
-  render();
+  netFailed = false; expireEvents(); S.food.fresh = false; S.shop.fresh = false;
+  const core = await Promise.all([steady(loadTasks), loadEvents(from, to), loadSettings().then(loadWeather), loadMeals(),
+    loadBirthdays(), loadNotices(), S.tab === 'cal' ? loadCal() : null, S.tab === 'food' ? loadFoodTab() : null]);
+  S.stale = netFailed || !online() ? 'offline' : core.includes(false) ? 'error' : null;
+}
+// Auch laden, was gerade nicht zu sehen ist, damit es ohne Netz da ist: Rezepte, Einkauf, Kalender für diesen Monat und die nächsten 5 Wochen
+async function loadRest() {
+  const p = parse(today()), first = mondayOf(ymd(new Date(p.getFullYear(), p.getMonth(), 1, 12))), last = addDays(first, 41), min = addDays(today(), 35);
+  const end = last > min ? last : min;
+  const rest = await Promise.all([loadFoodTab(true), loadEvents(first, end), loadMeals(first, end)]);
+  if (!rest.includes(false)) S.syncAt = Date.now();
+}
+let refreshing = null, refreshAgain = false, lastLoad = 0;
+function refresh() { return (refreshing ??= doRefresh().catch(loadFail).finally(() => { refreshing = null; if (refreshAgain) { refreshAgain = false; refresh(); } })); }
+async function doRefresh() {
+  lastLoad = Date.now();
+  if (!online()) { S.stale = 'offline'; renderBg(); return; }
+  const slow = setTimeout(() => { S.syncing = true; renderBg(); }, 1500);
+  try {
+    if (!S.live) {
+      const st = await connect();
+      if (st !== 'ok') { S.stale = st === 'out' ? null : st; return; }
+      S.live = true;
+    }
+    await loadAll();
+    clearTimeout(slow); S.syncing = false; renderBg();
+    goLive();
+    if (!S.stale) await loadRest();
+  } finally { clearTimeout(slow); S.syncing = false; renderBg(); }
+}
+// Im Hintergrund neu zeichnen, aber niemandem das Eingabefeld unter den Fingern wegziehen
+let bgWaiting = false;
+const typing = () => !!document.activeElement?.closest?.('#app form, #app input, #app textarea, #app select');
+function renderBg() { if (typing()) bgWaiting = true; else { bgWaiting = false; render(); } }
+document.addEventListener('focusout', () => setTimeout(() => { if (bgWaiting) renderBg(); }, 300));
+
+// ---------- Letzter Stand auf dem Gerät ----------
+let saveTimer = null, leaving = false;
+function takeSnapshot() {
+  const min = addDays(today(), -7), max = addDays(today(), 70), covered = new Set();
+  // Nur Zeiträume behalten, die noch sichtbare Tage beisteuern (neuere überdecken ältere)
+  const evRanges = [...S.evRanges].reverse().filter((r) => {
+    let adds = false;
+    for (let d = r.from > min ? r.from : min; d <= r.to && d <= max; d = addDays(d, 1)) if (!covered.has(d)) { covered.add(d); adds = true; }
+    return adds;
+  }).reverse();
+  const { recipes, cooked, loaded } = S.food, { items, wishes, pantry, cats, words, days, loaded: shopLoaded } = S.shop;
+  return {
+    uid: S.session.user.id, email: S.session.user.email, syncAt: S.syncAt, me: S.me, members: S.members,
+    data: { tasks: S.tasks, subs: S.subs, birthdays: S.birthdays, location: S.location, places: S.places, notices: S.notices, evRanges, meals: S.meals.filter((m) => m.date >= addDays(min, -30)), weather: S.weather, weatherOf: S.weatherOf },
+    food: { recipes, cooked: [...cooked], loaded }, shop: { items, wishes, pantry, cats, words, days, loaded: shopLoaded },
+    images: [...new Map([...oldImgUrls, ...imgUrls])],
+  };
+}
+function saveNow() {
+  clearTimeout(saveTimer); saveTimer = null;
+  // Erst speichern, wenn einmal alles geladen war: sonst sähe eine halbe Kopie wie „keine Aufgaben“ aus
+  if (S.me && S.live && S.syncAt && !leaving) writeSnapshot(takeSnapshot());
+}
+function saveSoon() { if (S.live && S.syncAt) saveTimer ??= setTimeout(saveNow, 1500); }
+function restoreSnapshot(p) {
+  Object.assign(S, p.data, { syncAt: p.syncAt, members: p.members, session: { user: { id: p.uid, email: p.email } } });
+  expireEvents();
+  Object.assign(S.food, p.food, { cooked: new Map(p.food.cooked) });
+  shop.restore(p.shop);
+  oldImgUrls = new Map(p.images);
+  setMe(p.me);
+}
+async function forget() { clearTimeout(saveTimer); saveTimer = null; S.syncAt = null; await clearSnapshot(); }
+
+// Statuszeile: nur sichtbar, wenn das Gezeigte nicht aktuell ist
+function standText() {
+  if (!S.syncAt) return '';
+  const L = t(), d = new Date(S.syncAt), day = ymd(d), time = L.clock(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
+  return `${L.asOf}: ${day === today() ? '' : day === addDays(today(), -1) ? `${L.yesterday}, ` : `${fmt(day, { day: 'numeric', month: 'short' })}, `}${time}`;
+}
+function statusBar() {
+  const L = t(), text = S.syncing ? L.syncing : S.stale === 'offline' ? L.offlineShort : S.stale === 'error' ? L.syncError : '';
+  if (!text) return '';
+  return `<div class="netbar ${S.syncing ? 'busy' : ''}" role="status"><i></i><span>${esc([text, standText()].filter(Boolean).join(' · '))}</span></div>`;
 }
 
 // ---------- Ansichten ----------
@@ -388,7 +516,7 @@ function nextCard() {
 function heroHeute() {
   const L = t(), h = new Date().getHours();
   const greet = h < 11 ? L.greetMorning : h < 18 ? L.greetDay : L.greetEvening;
-  const W = S.weather?.current;
+  const W = S.weather?.current?.time?.slice(0, 10) === today() ? S.weather.current : null; // kein „jetzt“ von gestern
   const wx = W ? `<button class="hweather" data-a="forecast" aria-label="${esc(L.weather)} · ${esc(L.forecastOpen)}">${wIcon(W.weather_code)}<span class="htemp">${Math.round(W.temperature_2m)}°</span><span class="hsub small">${esc((WEATHER[W.weather_code] || ['', ''])[S.lang === 'sv' ? 1 : 0])} · ${esc(S.location.name)}</span></button>` : '';
   return `<div class="hmain"><div><div class="hsub">${esc(greet)}, ${esc(S.me.name)}</div><h1>${esc(fmt(today(), { weekday: 'long' }))},<br>${esc(fmt(today(), { day: 'numeric', month: 'long' }))}</h1></div>${wx}</div>`;
 }
@@ -432,7 +560,7 @@ function mealCard(date) {
   const L = t(), m = mealText(mealOn(date)), n = mealText(mealOn(addDays(date, 1)));
   const title = date === today() ? L.mealToday : `${L.meal} · ${fmt(date, { weekday: 'short', day: 'numeric', month: 'short' })}`;
   let body;
-  if (S.mealError) body = `<div class="err">${L.mealError}</div>`;
+  if (S.mealError && !S.meals.length) body = `<div class="err">${L.mealError}</div>`;
   else if (!m || !m.main) body = `<div class="muted">${L.noMeal}</div><div class="small plan-hint">${esc(L.planMeal)} ›</div>`;
   else body = `<div class="big">${esc(m.main)}</div>${m.sides ? `<div class="small muted">${esc(m.sides)}</div>` : ''}${m.other ? `<div class="small muted">${esc(m.other)}</div>` : ''}`;
   const next = n && n.main ? `<div class="small muted divider">${L.nextMeal}: ${esc(n.main)}${n.sides ? ' · ' + esc(n.sides) : ''}</div>` : '';
@@ -441,9 +569,9 @@ function mealCard(date) {
 
 function weatherCard(date) {
   const W = S.weather, L = t();
-  if (S.weatherError || !W?.daily) return `<section class="card"><div class="label">${L.weather}</div><div class="${S.weatherError ? 'err' : 'muted'}">${S.weatherError ? L.weatherError : '…'}</div></section>`;
+  if (!W?.daily) return `<section class="card"><div class="label">${L.weather}</div><div class="${S.weatherError ? 'err' : 'muted'}">${S.weatherError ? L.weatherError : '…'}</div></section>`;
   const i = W.daily.time.indexOf(date);
-  if (i < 0) return '';
+  if (i < 0) return S.stale ? `<section class="card"><div class="label">${L.weather}</div><div class="muted">${L.weatherError}</div></section>` : '';
   const code = W.daily.weather_code[i];
   const hours = ['06', '09', '12', '15', '18'].map((h) => { const k = W.hourly.time.indexOf(`${date}T${h}:00`); if (k < 0) return `<div><span class="muted">${h}</span><b>–</b></div>`;
     const hc = W.hourly.weather_code?.[k], night = W.hourly.is_day?.[k] === 0;
@@ -623,7 +751,7 @@ function viewCal() {
       const label = `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${mk.names ? ' (' + mk.names + ')' : ''}: ${n ? n + ' ' + t().eventsWord : t().free}`;
       cells.push(`<button class="mday ${d.slice(0, 7) !== mo ? 'other' : ''} ${d === today() ? 'today' : ''} ${mk.cls}" data-a="calday" data-v="${d}" aria-label="${esc(label)}"${mk.names ? ` title="${esc(mk.names)}"` : ''}><span class="mnum">${parse(d).getDate()}</span><div class="mevs">${mealName ? `<div class="me me-meal">${I.mealSmall}<span class="mt">${esc(mealName)}</span></div>` : ''}${items}</div>${dots}</button>`);
     }
-    const err = S.evError ? `<div class="small err">${t().eventsError}</div>` : '';
+    const err = S.evError && [start, today(), end].some((d) => d >= start && d <= end && eventsOn(d) === null) ? `<div class="small err">${t().eventsError}</div>` : '';
     body = `${err}<div class="card month"><div class="mgrid">${heads}${cells.join('')}</div></div>`;
   } else {
     const start = addDays(mondayOf(today()), S.weekOffset * 7);
@@ -695,6 +823,9 @@ function eventForm(date = today(), inDialog = false, ev = null) {
 function render() {
   document.documentElement.lang = S.lang;
   if (!configured) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().notConfigured}</p></div></div>`; return; }
+  if (!S.session && S.stale && storedUid()) { // angemeldet, aber noch nie geladen und kein Netz
+    $app.innerHTML = `<div class="login"><div class="card"><img class="logo" src="icons/icon-192.png" alt=""><div class="brand-name">Alden<span>IOs</span></div><p>${t().offlineFirst}</p></div></div>`; return;
+  }
   if (!S.session) {
     $app.innerHTML = `<div class="login"><div class="card"><img class="logo" src="icons/icon-192.png" alt=""><div class="brand-name">Alden<span>IOs</span></div><p class="muted">${t().loginHint}</p><button class="primary" data-a="login" style="width:100%">${t().login}</button>
       <div class="seg" role="group" aria-label="Sprache / Språk"><button data-a="lang" data-v="de" aria-pressed="${S.lang === 'de'}">DE</button><button data-a="lang" data-v="sv" aria-pressed="${S.lang === 'sv'}">SV</button></div></div></div>`;
@@ -704,14 +835,24 @@ function render() {
   const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.viewFood() : shop.view()) : viewHeute();
   const y = window.scrollY;
   $app.innerHTML = `<header class="hero"><div class="hin">${topbar()}${v.head}</div></header>
-    <main class="wrap"><div class="lift">${v.lift}</div>${noticeBar()}${S.tab === 'heute' ? pushAskCard() : ''}${v.body}</main>${dock()}`;
+    <main class="wrap"><div class="lift">${v.lift}</div>${statusBar()}${noticeBar()}${S.tab === 'heute' ? pushAskCard() : ''}${v.body}</main>${dock()}`;
   window.scrollTo(0, y);
+  saveSoon();
 }
 
 // ---------- Aktionen ----------
 const A = {
   login: () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.href.split('#')[0] } }),
-  logout: async () => { await disablePush().catch(() => {}); localStorage.removeItem('push'); await sb.auth.signOut(); location.reload(); },
+  logout: async () => {
+    leaving = true; // ab jetzt nichts mehr speichern
+    const within = (p) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))]);
+    await forget();
+    if (online()) { await within(disablePush()); await within(sb.auth.signOut()); }
+    else if (pushSupported()) await within(pushSub().then((s) => s?.unsubscribe()));
+    // Ohne Netz oder bei Fehlern lässt supabase-js die Anmeldung stehen: auf diesem Gerät trotzdem abmelden
+    localStorage.removeItem('push'); localStorage.removeItem(AUTH_KEY);
+    location.reload();
+  },
   account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p>${pushSection()}<div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
   tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); syncBack(); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food') { await loadFoodTab(); render(); } },
@@ -819,12 +960,14 @@ const A = {
 let pendingDelete = null;
 // Formulare, die andere Module (z. B. food.js) anmelden: data-form="<name>" → Funktion(form)
 const FORMS = {};
-const ctx = { S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, memberName, $dlg };
+const ctx = { S, sb, A, FORMS, I, esc, t, openDialog, render, fail, toast, today, fmt, addDays, imageUrls, imgUrl, fnFetch, loadMeals, mealOn, memberName, $dlg, online, loadFail };
 const food = setupFood(ctx);
 const shop = setupShop(ctx, food);
 // Reiter Essen: was gerade gebraucht wird, nachladen (Rezepte braucht auch der Wunsch → Kalender)
-async function loadFoodTab() {
-  await Promise.all([S.food.loaded ? null : food.loadFood(), S.shop.loaded || S.food.sub === 'recipes' ? null : shop.loadShop()]);
+async function loadFoodTab(all = false) {
+  const needShop = all || S.food.sub !== 'recipes';
+  await Promise.all([S.food.fresh ? null : food.loadFood(), S.shop.fresh || !needShop ? null : steady(shop.loadShop)]);
+  return S.food.fresh && (S.shop.fresh || !needShop);
 }
 ctx.onFoodSub = async () => { await loadFoodTab(); render(); };
 
@@ -832,17 +975,20 @@ function confirmStep(id) {
   if (pendingDelete === id) { pendingDelete = null; return true; }
   pendingDelete = id; const b = $dlg.querySelector('[data-a="deltask"]'); if (b) b.textContent = t().deleteConfirm; return false;
 }
-async function reloadEvents() { S.evRanges = []; await Promise.all([loadCal(), loadEvents(today(), addDays(today(), 6))]); render(); }
+async function reloadEvents() { expireEvents(); await Promise.all([loadCal(), loadEvents(today(), addDays(today(), 6))]); render(); }
 async function loadCal() {
+  if (!online()) { S.evError = true; return false; }
   let s, e;
   if (S.calView === 'month') ({ start: s, end: e } = monthGrid());
   else { s = addDays(mondayOf(today()), S.weekOffset * 7); e = addDays(s, 6); }
-  await Promise.all([loadEvents(s, e), loadMeals(s, e), marks.loadMarks(s, e).catch(() => false)]);
+  const [ev, me] = await Promise.all([loadEvents(s, e), loadMeals(s, e), marks.loadMarks(s, e).catch(() => false)]);
+  if (!(ev && me)) S.stale ??= netFailed ? 'offline' : 'error';
+  return ev && me;
 }
 
 async function toggleTask(id) {
   const x = S.tasks.find((k) => k.id === id); if (!x) return;
-  const done = !x.done;
+  const done = !x.done, before = { done: x.done, done_at: x.done_at };
   try {
     if (done && x.repeat) {
       const d0 = today(), r = x.repeat;
@@ -860,7 +1006,7 @@ async function toggleTask(id) {
     if (error) throw error;
     if (done && x.repeat) await loadTasks();
     render();
-  } catch (e) { fail(e); await loadTasks(); render(); }
+  } catch (e) { Object.assign(x, before); render(); fail(e); await loadTasks(); render(); }
 }
 
 // ---------- Dialoge ----------
@@ -957,7 +1103,7 @@ async function saveMove(form) {
 // Vorschau für die nächsten Tage (ab morgen), Anzahl wählbar
 function forecastDialog() {
   const L = t(), D = S.weather?.daily, sv = S.lang === 'sv' ? 1 : 0;
-  const rows = S.weatherError || !D ? '' : D.time.map((d, i) => ({ d, i })).filter(({ d, i }) => d > today() && D.temperature_2m_max[i] != null).slice(0, S.wxDays).map(({ d, i }) => {
+  const rows = !D ? '' : D.time.map((d, i) => ({ d, i })).filter(({ d, i }) => d > today() && D.temperature_2m_max[i] != null).slice(0, S.wxDays).map(({ d, i }) => {
     const code = D.weather_code[i], rain = D.precipitation_probability_max[i];
     return `<li class="fday"><div><b class="wdl">${esc(fmt(d, { weekday: 'long' }))}</b><b class="wds" aria-hidden="true">${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</b><div class="small muted">${esc(fmt(d, { day: 'numeric', month: 'short' }))}</div></div>
       <span class="w-${wKind(code)}">${wIcon(code, 30)}</span>
@@ -999,10 +1145,15 @@ function birthdayDialog() {
 }
 
 // ---------- Ereignisse ----------
+// Diese Aktionen ändern etwas und brauchen Netz; ohne Netz gibt es sofort einen Hinweis statt eines Häkchens, das wieder verschwindet
+const NEEDS_NET = new Set(['login', 'toggle', 'subtoggle', 'evdel', 'deltask', 'bdelok', 'noticeread', 'pushon', 'pushoff', 'pushtest', 'pickplace', 'placedel',
+  'psave', 'pclear', 'rdel', 'stoggle', 'sdel', 'sclear', 'sday', 'srefresh', 'spantryshop', 'sunpantry', 'wshop', 'wdel']);
+const LOCAL_FORMS = new Set(['rplan', 'wishday']); // öffnen nur das nächste Fenster
 document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return;
   const fn = A[el.dataset.a]; if (!fn) return;
   ev.preventDefault();
+  if (!online() && NEEDS_NET.has(el.dataset.a)) return toast(t().offline);
   Promise.resolve(fn(el.dataset.v, el)).catch(fail);
 });
 document.addEventListener('input', (ev) => {
@@ -1016,6 +1167,7 @@ document.addEventListener('focusout', (ev) => {
 document.addEventListener('submit', async (ev) => {
   const form = ev.target.closest('form[data-form]'); if (!form) return;
   ev.preventDefault();
+  if (!online() && !LOCAL_FORMS.has(form.dataset.form)) return toast(t().offline);
   const btn = form.querySelector('[type=submit]'); if (btn) btn.disabled = true;
   try {
     const kind = form.dataset.form;
@@ -1083,9 +1235,16 @@ document.addEventListener('touchend', (e) => {
   if (Math.abs(dx) > 60) A.day(S.day + (dx < 0 ? 1 : -1));
 }, { passive: true });
 setInterval(() => { if (S.me && S.tab === 'heute' && !$dlg.open && !document.hidden && document.activeElement === document.body) render(); }, 60e3);
-// Beim Zurückkehren zur App auffrischen
-let lastLoad = Date.now();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && Date.now() - lastLoad > 5 * 60e3) { lastLoad = Date.now(); S.evRanges = []; loadAll(); } });
+// Auffrischen: beim Zurückkehren zur App, sobald wieder Netz da ist und bei wackligem Netz alle 30 s
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveNow();
+  else if (storedUid() && (S.stale || Date.now() - lastLoad > 5 * 60e3)) refresh();
+});
+window.addEventListener('online', () => { if (!storedUid()) return; if (refreshing) refreshAgain = true; refresh(); });
+window.addEventListener('offline', () => { if (S.me) { S.stale = 'offline'; renderBg(); } });
+setInterval(() => { if (S.stale === 'offline' && online() && !document.hidden && storedUid()) refresh(); }, 30e3);
+// Bilder, die es ohne Netz nicht gibt, ausblenden statt als kaputtes Symbol zeigen
+document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true);
 
 // ---------- Start ----------
 // Über "Teilen → AldenIOs" am Handy geöffnet? Dann steht der Link in ?url= oder im Text.
@@ -1098,32 +1257,51 @@ const shared = (() => {
 })();
 if (shared) sessionStorage.setItem('tab', 'food');
 
-async function start(session) {
-  S.session = session;
-  if (!session) { render(); return; }
-  const { data: key } = await sb.rpc('my_key');
-  if (!key) { S.me = null; render(); return; }
-  const { data: members, error } = await sb.from('members').select('key,name,lang,color');
-  S.members = members || [];
-  S.me = S.members.find((m) => m.key === key) || null;
-  if (error || !S.me) { render(); fail(error || new Error('Mitgliederliste nicht lesbar')); return; }
-  if (!localStorage.getItem('lang')) S.lang = S.me.lang || 'de';
+// Angemeldete Person übernehmen; beim ersten Mal auch Sprache, Liste und Zurück-Taste einrichten
+function setMe(me) {
+  const first = !S.me; S.me = me;
+  if (!first) return;
+  if (!localStorage.getItem('lang')) S.lang = me.lang || 'de';
   const savedList = sessionStorage.getItem('list');
   S.list = savedList === ALL || listsFor().some((l) => l.id === savedList) ? savedList : ALL;
   if (shared) S.tab = 'food';
   initBack();
-  render();
-  await Promise.all([loadAll(), checkPush()]);
-  render();
+}
+// Anmeldung prüfen: 'ok' | 'offline' | 'error' (letzter Stand bleibt) | 'out' (nicht angemeldet oder kein Zugang)
+async function connect() {
+  sb.auth.lastRefreshFailure = null; // Sperre von supabase-js nach Netzfehlern aufheben, sonst bis zu 1 Minute Wartezeit
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    if (storedUid()) return 'offline'; // Anmeldung ist noch da, ließ sich nur nicht erneuern
+    await forget(); S.session = null; S.me = null; return 'out';
+  }
+  if (S.session && S.session.user.id !== session.user.id) { leaving = true; await forget(); location.reload(); return 'out'; }
+  const { data: key, error: e1 } = await sb.rpc('my_key');
+  if (e1) { loadFail(e1); return isNet(e1) ? 'offline' : 'error'; }
+  if (!key) { await forget(); S.session = session; S.me = null; return 'out'; }
+  const { data: members, error } = await sb.from('members').select('key,name,lang,color');
+  const me = members?.find((m) => m.key === key);
+  if (error || !me) { fail(error || new Error('Mitgliederliste nicht lesbar')); return error && isNet(error) ? 'offline' : 'error'; }
+  const first = !S.me;
+  S.session = session; S.members = members; setMe(me);
+  if (first) render();
+  return 'ok';
+}
+// Einmal je Sitzung nach dem ersten Laden: Push auffrischen, geteilten Link öffnen, Änderungen live empfangen
+let liveStarted = false;
+function goLive() {
+  if (liveStarted) return;
+  liveStarted = true;
+  checkPush().then(renderBg);
   if (shared) food.importUrl(shared);
   // Neuer Hinweis (z. B. Termin vom Partner): sofort anzeigen und Termine neu laden
   sb.channel('aldenios-notices').on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, async () => {
-    await loadNotices(); S.evRanges = []; await (S.tab === 'cal' ? reloadEvents() : loadEvents(today(), addDays(today(), 6))); if (!$dlg.open) render();
+    await loadNotices(); expireEvents(); await (S.tab === 'cal' ? reloadEvents() : loadEvents(today(), addDays(today(), 6))); if (!$dlg.open) render();
   }).subscribe();
   let timer;
-  const refresh = () => { clearTimeout(timer); timer = setTimeout(async () => { await loadTasks(); render(); }, 400); };
-  sb.channel('aldenios').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, refresh)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'subtasks' }, refresh).subscribe();
+  const taskRefresh = () => { clearTimeout(timer); timer = setTimeout(async () => { await steady(loadTasks); render(); }, 400); };
+  sb.channel('aldenios').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, taskRefresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'subtasks' }, taskRefresh).subscribe();
   // Essensplan live abgleichen (z. B. wenn der/die andere gerade plant)
   let mtimer;
   const mealRefresh = () => { clearTimeout(mtimer); mtimer = setTimeout(async () => { await (S.tab === 'cal' ? loadCal() : loadMeals()); if (!$dlg.open) render(); }, 600); };
@@ -1138,7 +1316,12 @@ async function start(session) {
 
 if (!configured) render();
 else {
-  const { data: { session } } = await sb.auth.getSession();
-  await start(session);
-  sb.auth.onAuthStateChange((evt, s) => { if (evt === 'SIGNED_IN' && !S.session) start(s); if (evt === 'SIGNED_OUT') { S.session = null; S.me = null; render(); } });
+  // Erst den letzten Stand zeigen, dann sofort abgleichen
+  const snap = await readSnapshot();
+  if (snap && snap.uid === storedUid()) { restoreSnapshot(snap); render(); } else if (snap) await clearSnapshot();
+  sb.auth.onAuthStateChange((evt) => {
+    if ((evt === 'SIGNED_IN' || evt === 'TOKEN_REFRESHED') && !S.live) setTimeout(refresh);
+    if (evt === 'SIGNED_OUT' && !leaving) { S.live = false; forget(); S.session = null; S.me = null; S.stale = null; render(); }
+  });
+  await refresh();
 }

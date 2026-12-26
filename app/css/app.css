@@ -313,7 +313,7 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 dialog { border: none; border-radius: 26px; padding: 22px; width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 40px); overflow: auto; background: var(--solid); box-shadow: 0 2px 4px rgba(20,30,50,.06), 0 40px 80px -20px rgba(20,30,50,.45); color: var(--text); }
 dialog::backdrop { background: rgba(28,32,40,.3); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 dialog h2 { font-size: 20px; margin-bottom: 14px; }
-#toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; background: var(--text); color: #fff; padding: 12px 18px; border-radius: 16px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); }
+#toast { display: block; margin: 0; border: 0; top: auto; right: auto; position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20; background: var(--text); color: #fff; padding: 12px 18px; border-radius: 16px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px); }
 #toast.show { opacity: 1; }
 
 /* Anmeldung */
@@ -480,3 +480,11 @@ dialog h2 { font-size: 20px; margin-bottom: 14px; }
 .pushbox p { margin: 0; }
 .pushbox h3 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0; }
 .pushbox .btnrow { justify-content: flex-start; }
+
+/* Statuszeile: Offline bzw. Stand der gezeigten Daten */
+.netbar { display: flex; align-items: center; gap: 9px; width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 7px 14px; border-radius: 999px; background: var(--u2-bg); color: var(--u2-fg); font-size: 13px; font-weight: 500; }
+.netbar i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.netbar.busy { background: var(--matti-bg); color: var(--matti-fg); }
+.netbar.busy i { animation: netpulse 1s ease-in-out infinite alternate; }
+@keyframes netpulse { from { opacity: .25; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .netbar.busy i { animation: none; } }
