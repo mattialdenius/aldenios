@@ -625,7 +625,8 @@ function viewCal() {
   } else {
     const start = addDays(mondayOf(today()), S.weekOffset * 7);
     const days = [...Array(7)].map((_, i) => addDays(start, i));
-    body = `<div class="card wlist">${days.map((d) => { const mk = markInfo(d); return `<div class="wday"><div class="wlabel ${d === today() ? 'today' : ''} ${mk.cls}"${mk.names ? ` title="${esc(mk.names)}"` : ''}><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></div><div class="wevents">${markLine(mk)}${mealLine(d)}${evList(calEntriesOn(d))}</div></div>`; }).join('')}</div>`;
+    // Tipp auf die Tageskachel: neuer Termin mit dem Datum dieses Tages
+    body = `<div class="card wlist">${days.map((d) => { const mk = markInfo(d); return `<div class="wday"><button class="wlabel ${d === today() ? 'today' : ''} ${mk.cls}" data-a="evnew" data-v="${d}" aria-label="${esc(`${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${mk.names ? ' (' + mk.names + ')' : ''}: ${t().addEvent}`)}" title="${esc(t().addEvent)}"><span>${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><b>${parse(d).getDate()}</b></button><div class="wevents">${markLine(mk)}${mealLine(d)}${evList(calEntriesOn(d))}</div></div>`; }).join('')}</div>`;
     const kw = (() => { const d = parse(start); d.setDate(d.getDate() + 3); const y = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getDay() + 6) % 7)) / 7); })();
     title = `${t().week} ${kw}`;
     unit = 'week';

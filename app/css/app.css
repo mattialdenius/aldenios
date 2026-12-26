@@ -208,7 +208,9 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .week .wlist { padding: 6px 16px; gap: 0; }
 .week .wday { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .week .wday:last-child { border-bottom: none; }
-.week .wlabel { width: 46px; height: 50px; flex-shrink: 0; border-radius: 14px; background: var(--soft); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.week .wlabel { width: 46px; height: 50px; flex-shrink: 0; padding: 0; border: none; transition: transform .12s, filter .12s; border-radius: 14px; background: var(--soft); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.week .wlabel:hover { filter: brightness(.95); }
+.week .wlabel:active { transform: scale(.94); }
 .week .wlabel b { font-size: 18px; font-weight: 800; line-height: 1.1; }
 .week .wlabel.today { background: var(--accent); color: #fff; }
 .week .wevents { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
