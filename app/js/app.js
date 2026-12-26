@@ -714,7 +714,7 @@ const A = {
   logout: async () => { await disablePush().catch(() => {}); localStorage.removeItem('push'); await sb.auth.signOut(); location.reload(); },
   account: () => openDialog(`<h2>${esc(S.me.name)}</h2><p class="muted small">${esc(S.session.user.email)}</p>${pushSection()}<div class="btnrow"><button class="secondary" data-a="closedlg">${t().close}</button><button class="danger" data-a="logout">${t().logout}</button></div>`),
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
-  tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food') { await loadFoodTab(); render(); } },
+  tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); syncBack(); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food') { await loadFoodTab(); render(); } },
   add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.addFood() : shop.focusAdd()) : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
   day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
   calnav: async (v) => {
@@ -864,7 +864,7 @@ async function toggleTask(id) {
 }
 
 // ---------- Dialoge ----------
-function openDialog(html) { $dlg.innerHTML = html; pendingDelete = null; if (!$dlg.open) $dlg.showModal(); const f = $dlg.querySelector('input:not([type=hidden]),select'); if (f) f.focus(); }
+function openDialog(html) { $dlg.innerHTML = html; pendingDelete = null; if (!$dlg.open) $dlg.showModal(); syncBack(); const f = $dlg.querySelector('input:not([type=hidden]),select'); if (f) f.focus(); }
 
 function listOptions(sel, onlyEditable = true) {
   return listsFor().filter((l) => !onlyEditable || l.scope !== 'dienstlich' || l.owner === S.me.key)
@@ -1043,6 +1043,33 @@ document.addEventListener('submit', async (ev) => {
     render();
   } catch (e) { fail(e); } finally { if (btn) btn.disabled = false; }
 });
+// ---------- Zurück-Geste / Zurück-Taste ----------
+// Zurück schließt erst ein offenes Fenster, führt dann zu „Heute“ und beendet die App erst von dort.
+// Dafür liegt im Verlauf je ein Eintrag für „nicht auf Heute“ und für „Fenster offen“ (history.state.depth = 0–2).
+let backReady = false, backBusy = false;
+const backWant = () => (S.tab !== 'heute' ? 1 : 0) + ($dlg.open ? 1 : 0);
+const backDepth = () => history.state?.depth ?? 0;
+function syncBack() {
+  if (!backReady || backBusy) return;
+  const want = backWant();
+  for (let d = backDepth() + 1; d <= want; d++) history.pushState({ depth: d }, '');
+  // Selbst ausgelöstes Zurück (z. B. Fenster per Knopf geschlossen): kommt verzögert als popstate an
+  if (backDepth() > want) { backBusy = true; history.go(want - backDepth()); }
+}
+function initBack() {
+  if (backReady) return;
+  backReady = true; history.scrollRestoration = 'manual';
+  window.addEventListener('popstate', () => {
+    if (backBusy) backBusy = false;
+    else {
+      if ($dlg.open && backDepth() < backWant()) $dlg.close();
+      if (S.tab !== 'heute' && backDepth() < backWant()) A.tab('heute');
+    }
+    syncBack();
+  });
+  $dlg.addEventListener('close', syncBack);
+  syncBack();
+}
 // Karten mit role="button" (z. B. „Essen heute“) auch per Tastatur öffnen
 document.addEventListener('keydown', (ev) => {
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('[role=button][data-a]')) { ev.preventDefault(); ev.target.click(); }
@@ -1084,6 +1111,7 @@ async function start(session) {
   const savedList = sessionStorage.getItem('list');
   S.list = savedList === ALL || listsFor().some((l) => l.id === savedList) ? savedList : ALL;
   if (shared) S.tab = 'food';
+  initBack();
   render();
   await Promise.all([loadAll(), checkPush()]);
   render();
