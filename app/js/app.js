@@ -21,6 +21,8 @@ const S = {
   tasks: [], subs: [], birthdays: [], location: DEFAULT_LOCATION, places: DEFAULT_PLACES,
   notices: [], push: 'off',
   evRanges: [], evError: false, meals: [], mealError: false, weather: null, weatherError: false,
+  // Wettervorschau: wie viele der nächsten Tage gezeigt werden (1–7, bleibt auf dem Gerät gespeichert)
+  wxDays: [1, 2, 3, 4, 5, 6, 7].includes(Number(localStorage.getItem('wxDays'))) ? Number(localStorage.getItem('wxDays')) : 7,
 };
 const t = () => T[S.lang];
 
@@ -65,6 +67,7 @@ const I = {
   link: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
   mealSmall: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 11h16a8 8 0 0 1-16 0z"/><path d="M9 7c0-1 1-1 1-2M13 7c0-1 1-1 1-2"/></svg>',
   tabCal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  drop: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/></svg>',
   plusBig: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
 };
 // Wettersymbol passend zum WMO-Code
@@ -240,7 +243,7 @@ async function loadSettings() {
 async function loadWeather() {
   const L = S.location;
   try {
-    const u = `https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7`;
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${L.lat}&longitude=${L.lon}&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=8`;
     S.weather = await (await fetch(u)).json(); S.weatherError = false;
   } catch (e) { console.error(e); S.weatherError = true; }
 }
@@ -386,7 +389,7 @@ function heroHeute() {
   const L = t(), h = new Date().getHours();
   const greet = h < 11 ? L.greetMorning : h < 18 ? L.greetDay : L.greetEvening;
   const W = S.weather?.current;
-  const wx = W ? `<button class="hweather" data-a="place" aria-label="${esc(L.weather)} · ${esc(L.changePlace)}">${wIcon(W.weather_code)}<span class="htemp">${Math.round(W.temperature_2m)}°</span><span class="hsub small">${esc((WEATHER[W.weather_code] || ['', ''])[S.lang === 'sv' ? 1 : 0])} · ${esc(S.location.name)}</span></button>` : '';
+  const wx = W ? `<button class="hweather" data-a="forecast" aria-label="${esc(L.weather)} · ${esc(L.forecastOpen)}">${wIcon(W.weather_code)}<span class="htemp">${Math.round(W.temperature_2m)}°</span><span class="hsub small">${esc((WEATHER[W.weather_code] || ['', ''])[S.lang === 'sv' ? 1 : 0])} · ${esc(S.location.name)}</span></button>` : '';
   return `<div class="hmain"><div><div class="hsub">${esc(greet)}, ${esc(S.me.name)}</div><h1>${esc(fmt(today(), { weekday: 'long' }))},<br>${esc(fmt(today(), { day: 'numeric', month: 'long' }))}</h1></div>${wx}</div>`;
 }
 
@@ -446,13 +449,13 @@ function weatherCard(date) {
     const hc = W.hourly.weather_code?.[k], night = W.hourly.is_day?.[k] === 0;
     const ic = hc == null ? '' : `<span class="hicon w-${night && wKind(hc) === 'sun' ? (hc === 2 ? 'cloud' : 'night') : wKind(hc)}" title="${esc((WEATHER[hc] || ['', ''])[S.lang === 'sv' ? 1 : 0])}">${wIcon(hc, 20, night)}</span>`;
     return `<div><span class="muted">${h}</span>${ic}<b>${Math.round(W.hourly.temperature_2m[k])}°</b></div>`; }).join('');
-  return `<section class="card tilt">
+  return `<section class="card tilt wxcard" data-a="forecast" role="button" tabindex="0" aria-label="${esc(L.weather)} · ${esc(L.forecastOpen)}">
     <div class="wtop">
       <div class="wleft"><div class="tile t-weather">${wIcon(code, 24)}</div><div><div class="label">${L.weather}</div><div class="small muted">${esc(S.location.name)} · <button class="linkbtn" data-a="place">${L.changePlace}</button></div></div></div>
       <div><div class="temp">${Math.round(W.daily.temperature_2m_max[i])}° <small>/ ${Math.round(W.daily.temperature_2m_min[i])}°</small></div><div class="small" style="text-align:right">${esc((WEATHER[code] || ['–', '–'])[S.lang === 'sv' ? 1 : 0])}</div></div>
     </div>
     <div class="hours">${hours}</div>
-    <div class="small muted">${L.rain}: ${W.daily.precipitation_probability_max[i] ?? 0} %</div>
+    <div class="wfoot small"><span class="muted">${L.rain}: ${W.daily.precipitation_probability_max[i] ?? 0} %</span><span class="wmore">${esc(L.forecastOpen)} ›</span></div>
   </section>`;
 }
 
@@ -763,7 +766,12 @@ const A = {
   newtask: () => taskDialog(null),
   edittask: (id) => taskDialog(S.tasks.find((x) => x.id === id)),
   move: (id) => moveDialog(S.tasks.find((x) => x.id === id)),
-  place: () => placeDialog(),
+  forecast: () => forecastDialog(),
+  wxdays: (v) => {
+    S.wxDays = Number(v); localStorage.setItem('wxDays', v); forecastDialog();
+    $dlg.querySelector(`[data-a=wxdays][data-v="${v}"]`)?.focus();
+  },
+  place: (v) => { placeFromForecast = v === 'forecast'; placeDialog(); },
   badd: () => birthdayDialog(),
   bdel: (id) => { const b = S.birthdays.find((x) => x.id === id); if (!b) return; openDialog(`<h2>${esc(b.name)}</h2><p>${esc(t().deleteConfirm)}</p><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button><button class="danger" data-a="bdelok" data-v="${id}">${t().delete}</button></div>`); },
   bdelok: async (id) => { $dlg.close(); const { error } = await sb.from('birthdays').delete().eq('id', id); if (error) return fail(error); await loadBirthdays(); render(); },
@@ -799,6 +807,7 @@ const A = {
     if (!S.places.some((p) => samePlace(p, loc))) { S.places = [...S.places, loc]; saves.push(savePlaces()); }
     for (const { error } of await Promise.all(saves)) if (error) fail(error);
     await loadWeather(); render();
+    if (placeFromForecast && !$dlg.open) forecastDialog();
   },
   placedel: async (v) => {
     const loc = JSON.parse(v), before = S.places;
@@ -944,6 +953,25 @@ async function saveMove(form) {
   if (error) throw error;
 }
 
+// Vorschau für die nächsten Tage (ab morgen), Anzahl wählbar
+function forecastDialog() {
+  const L = t(), D = S.weather?.daily, sv = S.lang === 'sv' ? 1 : 0;
+  const rows = S.weatherError || !D ? '' : D.time.map((d, i) => ({ d, i })).filter(({ d, i }) => d > today() && D.temperature_2m_max[i] != null).slice(0, S.wxDays).map(({ d, i }) => {
+    const code = D.weather_code[i], rain = D.precipitation_probability_max[i];
+    return `<li class="fday"><div><b class="wdl">${esc(fmt(d, { weekday: 'long' }))}</b><b class="wds" aria-hidden="true">${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</b><div class="small muted">${esc(fmt(d, { day: 'numeric', month: 'short' }))}</div></div>
+      <span class="w-${wKind(code)}">${wIcon(code, 30)}</span>
+      <div class="small"><div>${esc((WEATHER[code] || ['–', '–'])[sv])}</div>${rain == null ? '' : `<div class="muted frain" role="img" aria-label="${L.rain}: ${rain} %" title="${L.rain}">${I.drop}${rain} %</div>`}</div>
+      <div class="ftemp"><b>${Math.round(D.temperature_2m_max[i])}°</b> <span class="muted">/ ${Math.round(D.temperature_2m_min[i])}°</span></div></li>`;
+  }).join('');
+  openDialog(`<h2>${L.forecast}</h2>
+    <div class="fplace small muted">${esc(S.location.name)} · <button type="button" class="linkbtn" data-a="place" data-v="forecast">${L.changePlace}</button></div>
+    <div class="label" id="wxdays-label">${L.forecastDays}</div>
+    <div class="seg wxdays" role="group" aria-labelledby="wxdays-label">${[1, 2, 3, 4, 5, 6, 7].map((n) => `<button type="button" data-a="wxdays" data-v="${n}" aria-pressed="${n === S.wxDays}">${n}</button>`).join('')}</div>
+    ${rows ? `<ul class="fdays">${rows}</ul>` : `<div class="err fdays">${L.weatherError}</div>`}
+    <div class="btnrow"><button type="button" class="secondary" data-a="closedlg">${L.close}</button></div>`);
+}
+
+let placeFromForecast = false; // Nach der Ortswahl zurück zur Vorschau, wenn sie von dort kam
 const samePlace = (a, b) => a.name === b.name && Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
 const savePlaces = () => sb.from('settings').upsert({ key: 'weather_places', value: S.places });
 function placeDialog(results) {
