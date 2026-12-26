@@ -63,19 +63,21 @@ const normUnit = (u) => { const v = normName(u); return UNIT_ALIAS[v] ?? v; };
 export function setupShop(ctx, food) {
   const { S, sb, A, FORMS, esc, openDialog, render, fail, toast, today, fmt, addDays, $dlg } = ctx;
   const L = () => ST[S.lang] ?? ST.de;
-  const SH = (S.shop = { items: [], wishes: [], pantry: [], cats: {}, words: [], days: [], week: 0, loaded: false, error: false });
+  const SH = (S.shop = { items: [], wishes: [], pantry: [], cats: {}, words: [], days: [], week: 0, loaded: false, fresh: false, error: false });
   let dict = makeDict();
   const keyOf = (name) => dict.keyOf(name);
   const nameOf = (name) => dict.display(name, S.lang);
 
   async function loadShop() {
+    if (!ctx.online()) { SH.error = !SH.loaded; return false; }
     const [it, w, st] = await Promise.all([
       sb.from('shopping_items').select('*').order('created_at'),
       sb.from('wishes').select('*').eq('done', false).order('created_at', { ascending: false }),
       sb.from('settings').select('*').in('key', ['shop_pantry', 'shop_categories', 'shop_words', 'shop_days']),
     ]);
-    if (it.error || w.error) { console.error(it.error || w.error); SH.error = true; return; }
-    SH.error = false; SH.loaded = true; SH.items = it.data; SH.wishes = w.data;
+    const err = it.error || w.error || st.error;
+    if (err) { SH.error = !SH.loaded; return ctx.loadFail(err); }
+    SH.error = false; SH.loaded = true; SH.fresh = true; SH.items = it.data; SH.wishes = w.data;
     for (const x of st.data ?? []) {
       if (x.key === 'shop_pantry') SH.pantry = Array.isArray(x.value) ? x.value : [];
       if (x.key === 'shop_categories') SH.cats = x.value && typeof x.value === 'object' ? x.value : {};
@@ -83,7 +85,10 @@ export function setupShop(ctx, food) {
       if (x.key === 'shop_days') SH.days = Array.isArray(x.value) ? x.value.filter((d) => d >= today()) : [];
     }
     dict = makeDict(SH.words);
+    return true;
   }
+  // Letzten Stand vom Gerät übernehmen
+  function restore(o) { Object.assign(SH, o); dict = makeDict(SH.words); }
   const saveSetting = async (key, value) => { const { error } = await sb.from('settings').upsert({ key, value }); if (error) throw error; };
   function catOf(item) {
     if (item.category && CATS.includes(item.category)) return item.category;
@@ -372,7 +377,7 @@ export function setupShop(ctx, food) {
   });
 
   return {
-    loadShop,
+    loadShop, restore,
     view: () => (food.F.sub === 'wish' ? viewWishes() : viewShop()),
     focusAdd: () => document.querySelector(food.F.sub === 'wish' ? '.winput' : '.sinput')?.focus(),
   };
