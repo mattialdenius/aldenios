@@ -70,7 +70,10 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .dcard.on { background: var(--accent); color: #fff; border: none; box-shadow: 0 14px 24px -10px rgba(20,30,50,.55); }
 .dw { font-size: 12px; font-weight: 700; opacity: .8; text-transform: capitalize; }
 .dn { font-size: 24px; font-weight: 800; line-height: 1.1; }
-.dc { font-size: 11px; font-weight: 600; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ddots { display: flex; align-items: center; justify-content: center; gap: 4px; height: 14px; margin-top: 3px; font-size: 11px; font-weight: 700; line-height: 1; }
+.ddots .d { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.dcard.on .ddots .d { box-shadow: 0 0 0 1.5px #fff; }
+.dcard.on .ddots { gap: 6px; }
 
 /* Filter-Chips (Aufgaben) */
 .fchips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 26px; margin: 0 -2px -18px; scrollbar-width: none; }

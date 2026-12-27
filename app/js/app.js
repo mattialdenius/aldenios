@@ -160,6 +160,8 @@ function tasksDueOn(date) {
 }
 function calEntriesOn(date) { const evs = eventsOn(date); return evs === null ? null : [...evs, ...tasksDueOn(date)]; }
 const evDot = (e) => (e.task ? `<span class="d d-task" style="--c:${e.color}"></span>` : `<span class="d b-${esc(e.cal)}"></span>`);
+// Tageskarten auf Heute: ein Punkt je Termin in der Kalenderfarbe; ab 6 Terminen vier Punkte und der Rest als Zahl
+const dayDots = (evs) => (evs.length > 5 ? evs.slice(0, 4).map(evDot).join('') + `<span class="dmore">+${evs.length - 4}</span>` : evs.map(evDot).join(''));
 function inList(task, l) {
   if (l.scope === 'familie') return task.scope === 'familie';
   if (task.owner !== l.owner) return false;
@@ -526,9 +528,9 @@ function viewHeute() {
   const evs = eventsOn(date);
   const days = [...Array(7)].map((_, i) => {
     const d = addDays(d0, i), e = eventsOn(d), n = e ? e.length : null;
-    const sub = n === null ? '…' : e.some((x) => x.bday) ? L.birthday : n === 0 ? L.freeShort : `${n} ${n === 1 ? L.eventWord : L.eventsWord}`;
+    const info = n === null ? '' : n === 0 ? L.free : `${n} ${n === 1 ? L.eventWord : L.eventsWord}${e.some((x) => x.bday) ? ` (${L.birthday})` : ''}`;
     const on = S.day === i;
-    return `<button class="dcard ${on ? 'on' : 'glass'} tilt" data-a="day" data-v="${i}" ${on ? 'aria-current="date"' : ''} aria-label="${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span class="dw">${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><span class="dn">${parse(d).getDate()}</span><span class="dc">${esc(sub)}</span></button>`;
+    return `<button class="dcard ${on ? 'on' : 'glass'} tilt" data-a="day" data-v="${i}" ${on ? 'aria-current="date"' : ''} aria-label="${esc(fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }))}${info ? ': ' + esc(info) : ''}"><span class="dw">${esc(fmt(d, { weekday: 'short' }).replace('.', ''))}</span><span class="dn">${parse(d).getDate()}</span><span class="ddots">${n === null ? '…' : dayDots(e)}</span></button>`;
   }).join('');
   const evHtml = evs === null ? `<div class="${S.evError ? 'err' : 'muted'}">${S.evError ? L.eventsError : '…'}</div>`
     : evs.length === 0 ? `<div class="empty">${L.noEvents}</div>` : evs.map(evRow).join('');
