@@ -1,6 +1,6 @@
 // Service Worker: App-Dateien, Schrift und Rezeptbilder offline verfügbar. Den letzten Stand der Daten speichert die App selbst (js/store.js).
 // Dazu Push-Benachrichtigungen.
-const CACHE = 'aldenios-v25';
+const CACHE = 'aldenios-v26';
 const FONTS = 'aldenios-fonts', IMAGES = 'aldenios-img', KEEP = [CACHE, FONTS, IMAGES, 'aldenios-data'];
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/i18n.js', 'js/food.js', 'js/shop.js', 'js/words.js', 'js/marks.js', 'js/config.js', 'js/store.js', 'js/vendor/supabase.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
