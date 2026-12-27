@@ -835,11 +835,19 @@ function render() {
   }
   if (!S.me) { $app.innerHTML = `<div class="login"><div class="card"><div class="brand-name">Alden<span>IOs</span></div><p>${t().noAccess}</p><button class="secondary" data-a="logout">${t().logout}</button></div></div>`; return; }
   const v = S.tab === 'tasks' ? viewTasks() : S.tab === 'cal' ? viewCal() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.viewFood() : shop.view()) : viewHeute();
-  const y = window.scrollY;
+  const y = window.scrollY, daysX = $app.querySelector('.days')?.scrollLeft;
   $app.innerHTML = `<header class="hero"><div class="hin">${topbar()}${v.head}</div></header>
     <main class="wrap"><div class="lift">${v.lift}</div>${statusBar()}${noticeBar()}${S.tab === 'heute' ? pushAskCard() : ''}${v.body}</main>${dock()}`;
   window.scrollTo(0, y);
+  if (S.tab === 'heute') { if (daysX === undefined) showDay(); else $app.querySelector('.days').scrollLeft = daysX; }
   saveSoon();
+}
+// Tagesleiste nur so weit schieben, dass die gewählte Tageskarte ganz zu sehen ist
+function showDay(behavior = 'instant') {
+  const box = $app.querySelector('.days'), card = box?.querySelector('.dcard.on'); if (!card) return;
+  const b = box.getBoundingClientRect(), c = card.getBoundingClientRect();
+  const dx = c.left < b.left ? c.left - b.left - 2 : c.right > b.right ? c.right - b.right + 2 : 0;
+  if (dx) box.scrollBy({ left: dx, behavior });
 }
 
 // ---------- Aktionen ----------
@@ -859,7 +867,7 @@ const A = {
   lang: (v) => { S.lang = v; localStorage.setItem('lang', v); render(); },
   tab: async (v) => { const changed = S.tab !== v; S.tab = v; sessionStorage.setItem('tab', v); syncBack(); render(); if (changed) window.scrollTo(0, 0); if (v === 'cal') { await loadCal(); render(); } if (v === 'food') { await loadFoodTab(); render(); } },
   add: () => (S.tab === 'tasks' ? taskDialog(null) : S.tab === 'cal' ? A.evnew() : S.tab === 'food' ? (S.food.sub === 'recipes' ? food.addFood() : shop.focusAdd()) : openDialog(`<h2>${t().addWhat}</h2><div class="choice"><button class="primary" data-a="newtask">${I.tabTasks}${t().newTask}</button><button class="primary" data-a="evnew">${I.tabCal}${t().addEvent}</button></div><div class="btnrow"><button class="secondary" data-a="closedlg">${t().cancel}</button></div>`)),
-  day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); },
+  day: (v) => { S.day = Math.max(0, Math.min(6, Number(v))); render(); showDay('smooth'); },
   calnav: async (v) => {
     const k = S.calView === 'month' ? 'monthOffset' : 'weekOffset';
     S[k] = Number(v) === 0 ? 0 : S[k] + Number(v); render(); await loadCal(); render();

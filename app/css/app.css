@@ -63,10 +63,13 @@ h1, h2, h3 { font-family: var(--head); margin: 0; font-weight: 700; letter-spaci
 .only-narrow { display: none; }
 @media (max-width: 860px) { .only-wide { display: none; } .only-narrow { display: contents; } }
 
-/* Tageskarten zum Wischen */
-.days { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 26px; margin: 0 -2px -18px; scrollbar-width: none; }
+/* Tageskarten zum Wischen: Es passen immer nur ganze Karten in die Breite (--n), beim Wischen rasten sie am Rand ein */
+.days { container: days / inline-size; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 2px; padding: 2px 2px 26px; margin: 0 -2px -18px; scrollbar-width: none; }
 .days::-webkit-scrollbar { display: none; }
-.dcard { flex: 0 0 76px; height: 94px; border-radius: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--text); padding: 0 4px; }
+.dcard { --n: 4; flex: 0 0 calc((100cqw - (var(--n) - 1) * 10px) / var(--n)); scroll-snap-align: start; height: 94px; border-radius: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--text); padding: 0 4px; }
+@container days (min-width: 356px) { .dcard { --n: 5; } }
+@container days (min-width: 470px) { .dcard { --n: 6; } }
+@container days (min-width: 592px) { .dcard { flex-basis: 76px; } } /* alle 7 Tage passen */
 .dcard.on { background: var(--accent); color: #fff; border: none; box-shadow: 0 14px 24px -10px rgba(20,30,50,.55); }
 .dw { font-size: 12px; font-weight: 700; opacity: .8; text-transform: capitalize; }
 .dn { font-size: 24px; font-weight: 800; line-height: 1.1; }
